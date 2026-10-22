@@ -10,3 +10,5 @@ venv/
 !**/.env.example
 artifacts/
 valida_mais/valida_mais/_try_db.py
+*.pyc
+.pytest_cache/
