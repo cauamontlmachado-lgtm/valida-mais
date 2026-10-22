@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Valida+ | Validades</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}" />
+
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <meta name="csrf-token" content="{{ csrf_token() }}"></head>
+  <body data-page="validade">
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="/painel"
+          ><span class="brand-mark">V+</span
+          ><span>valida<span class="brand-plus">+</span><small>GESTÃO DE VALIDADE</small></span></a
+        >
+        <div class="nav-label">MENU PRINCIPAL</div>
+        <nav class="nav">
+          <a class="nav-link" href="/painel"><span>▦</span> Visão geral</a
+          ><a class="nav-link" href="/produtos"><span>▤</span> Produtos e lotes</a
+          ><a class="nav-link active" href="/validade"><span>◷</span> Validades</a>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="store-avatar">+</div>
+          <div><strong>{{ current_user.estabelecimento }}</strong><small>{{ current_user.nome }}</small></div>
+        </div>
+      </aside>
+      <main class="main-content">
+        <header class="topbar">
+          <div>
+            <span class="eyebrow">ESTOQUE / PREVENÇÃO DE PERDAS</span>
+            <h1>Central de validades</h1>
+            <p class="page-subtitle">
+              Priorize os lotes por prazo e tome providências antes do vencimento.
+            </p>
+          </div>
+          <div class="top-actions">
+            <span class="status-pill"><i></i> Aguardando registros</span>
+            <div class="user-avatar">{{ current_user.nome[:1]|upper }}</div>
+          </div>
+        </header>
+        <section class="alert-banner">
+          <span class="alert-banner-icon">!</span>
+          <div>
+            <strong>Segurança em primeiro lugar</strong>
+            <p>
+              Produtos vencidos devem ser retirados da área de venda. A promoção nunca deve ser
+              usada para vender itens vencidos.
+            </p>
+          </div>
+        </section>
+        <section class="stats-grid compact-stats">
+          <article class="stat-card">
+            <div class="stat-top">
+              <span class="stat-icon red">!</span><span class="trend danger">URGENTE</span>
+            </div>
+            <p class="stat-label">Vencidos</p>
+            <strong id="expired-count">—</strong><small>Verificar e retirar da venda</small>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top">
+              <span class="stat-icon amber">◷</span><span class="trend warning">0–7 DIAS</span>
+            </div>
+            <p class="stat-label">Vencem em até 7 dias</p>
+            <strong id="week-count">—</strong><small>Avaliar ação imediata</small>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top">
+              <span class="stat-icon purple">▤</span><span class="trend neutral">8–15 DIAS</span>
+            </div>
+            <p class="stat-label">Vencem em 8 a 15 dias</p>
+            <strong id="fortnight-count">—</strong><small>Planejar reposição e promoção</small>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top">
+              <span class="stat-icon green">R$</span><span class="trend positive">ESTIMATIVA</span>
+            </div>
+            <p class="stat-label">Valor próximo do vencimento</p>
+            <strong id="expiry-value">—</strong><small>Não inclui lotes já vencidos</small>
+          </article>
+        </section>
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <h3>Lotes que precisam de atenção</h3>
+              <p>Os prazos são calculados a partir da data de hoje.</p>
+            </div>
+            <div class="filters">
+              <div class="search-box small-search">
+                <span>⌕</span
+                ><input
+                  id="expiry-search"
+                  type="search"
+                  placeholder="Buscar produto..."
+                  aria-label="Buscar por produto"
+                />
+              </div>
+              <select id="expiry-filter" class="select-control" aria-label="Filtrar validade">
+                <option value="todos">Todos os status</option>
+                <option value="vencidos">Vencidos</option>
+                <option value="7">Próximos 7 dias</option>
+                <option value="15">Próximos 15 dias</option>
+                <option value="30">Próximos 30 dias</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Produto / lote</th>
+                  <th>Quantidade</th>
+                  <th>Validade</th>
+                  <th>Prazo</th>
+                  <th>Valor estimado</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="expiry-table"></tbody>
+            </table>
+          </div>
+          <div class="empty-state hidden" id="expiry-empty">
+            Nenhum lote encontrado para esse filtro.
+          </div>
+          <div class="panel-footnote">
+            Valores calculados a partir da quantidade disponível e do custo unitário cadastrados.
+          </div>
+        </section>
+        <div class="toast hidden" id="toast" role="status"></div>
+        <footer>Valida+ <span>•</span> Gestão de validade</footer>
+      </main>
+    </div>
+  {% include "mensagens.html" %}</body>
+</html>

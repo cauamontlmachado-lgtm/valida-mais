@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Recuperar senha | Valida+</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}" />
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <meta name="csrf-token" content="{{ csrf_token() }}"></head>
+  <body class="auth-page" data-page="recuperar-senha">
+    <main class="auth-card">
+      <a class="brand auth-brand" href="{{ url_for('sobre_nos') }}"><span class="brand-mark">V+</span><span>valida<span class="brand-plus">+</span><small>GESTÃO DE VALIDADE</small></span></a>
+      <div class="auth-icon">✉</div>
+      <div class="auth-heading">
+        <span class="eyebrow">RECUPERAÇÃO DE ACESSO</span>
+        <h1>Esqueceu sua senha?</h1>
+        <p>Informe o e-mail cadastrado. Enviaremos as instruções para você criar uma nova senha.</p>
+      </div>
+      <form class="auth-form" action="{{ url_for('recuperar_senha') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="recovery-email">E-mail</label>
+        <input id="recovery-email" name="email" type="email" autocomplete="email" placeholder="voce@empresa.com" required />
+        <button class="btn btn-primary auth-submit" type="submit">Enviar instruções</button>
+      </form>
+      <a class="back-link" href="/login">← Voltar para o login</a>
+    </main>
+  {% include "mensagens.html" %}</body>
+</html>

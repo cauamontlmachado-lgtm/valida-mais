@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cadastrar estabelecimento | Valida+</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}" />
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <meta name="csrf-token" content="{{ csrf_token() }}"></head>
+  <body class="auth-page" data-page="cadastro-estabelecimento">
+    <main class="registration-layout">
+      <header class="registration-header">
+        <a class="brand auth-brand" href="{{ url_for('sobre_nos') }}"><span class="brand-mark">V+</span><span>valida<span class="brand-plus">+</span><small>GESTÃO DE VALIDADE</small></span></a>
+        <a class="back-link" href="/login">Já tenho uma conta</a>
+      </header>
+      <section class="registration-card">
+        <div class="auth-heading">
+          <span class="eyebrow">PRIMEIRO ACESSO</span>
+          <h1>Cadastre seu estabelecimento</h1>
+          <p>Preencha os dados abaixo para começar a cuidar do seu estoque.</p>
+        </div>
+        <form class="form-grid registration-form" action="{{ url_for('cadastro_estabelecimento') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label>Nome do estabelecimento<input name="store_name" required placeholder="Informe o nome do estabelecimento" /></label>
+          <label>Nome do responsável<input name="owner_name" required autocomplete="name" placeholder="Seu nome completo" /></label>
+          <label>CPF ou CNPJ<input name="document" required placeholder="000.000.000-00" /></label>
+          <label>Telefone<input name="phone" type="tel" required autocomplete="tel" placeholder="(00) 00000-0000" /></label>
+          <label class="form-full">E-mail de acesso<input name="email" type="email" required autocomplete="email" placeholder="voce@empresa.com" /></label>
+          <label>Senha<input name="password" type="password" required autocomplete="new-password" placeholder="Crie uma senha" /></label>
+          <label>Confirmar senha<input name="confirm_password" type="password" required autocomplete="new-password" placeholder="Repita a senha" /></label>
+          <label class="form-full">Endereço<input name="address" required autocomplete="street-address" placeholder="Rua, número e bairro" /></label>
+          <label>Cidade<input name="city" required autocomplete="address-level2" placeholder="Sua cidade" /></label>
+          <label>Estado<select name="state" required><option value="">Selecione</option><option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option><option>ES</option><option>GO</option><option>MA</option><option>MT</option><option>MS</option><option>MG</option><option>PA</option><option>PB</option><option>PR</option><option>PE</option><option>PI</option><option>RJ</option><option>RN</option><option>RS</option><option>RO</option><option>RR</option><option>SC</option><option>SP</option><option>SE</option><option>TO</option></select></label>
+          <button class="btn btn-primary registration-submit form-full" type="submit">Criar minha conta</button>
+        </form>
+      </section>
+    </main>
+  {% include "mensagens.html" %}</body>
+</html>

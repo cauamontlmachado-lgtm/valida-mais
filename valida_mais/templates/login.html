@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Acesse o Valida+ para acompanhar a validade do seu estoque." />
+    <title>Entrar | Valida+</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}" />
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <meta name="csrf-token" content="{{ csrf_token() }}"></head>
+  <body class="login-page" data-page="login">
+    <main class="login-layout">
+      <section class="login-brand-panel" aria-label="Apresentação do Valida+">
+        <a class="brand login-brand" href="{{ url_for('sobre_nos') }}" aria-label="Ir para a página inicial">
+          <span class="brand-mark">V+</span>
+          <span>valida<span class="brand-plus">+</span><small>GESTÃO DE VALIDADE</small></span>
+        </a>
+        <div class="login-message">
+          <span class="welcome-tag">ESTOQUE SOB CONTROLE</span>
+          <h1>Menos perdas. Mais tranquilidade.</h1>
+          <p>Organize seus lotes, acompanhe vencimentos e tome decisões antes que o prejuízo aconteça.</p>
+        </div>
+        <div class="login-highlight">
+          <span class="login-highlight-icon">✓</span>
+          <span>Receba alertas para os produtos que precisam de atenção.</span>
+        </div>
+      </section>
+
+      <section class="login-form-panel">
+        <form class="login-form" action="{{ url_for('login') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="login-heading">
+            <span class="eyebrow">BEM-VINDO(A) DE VOLTA</span>
+            <h2>Acesse sua conta</h2>
+            <p>Informe seus dados para entrar no Valida+.</p>
+          </div>
+
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" autocomplete="email" placeholder="voce@empresa.com" required />
+
+          <div class="password-label">
+            <label for="password">Senha</label>
+            <a href="{{ url_for('recuperar_senha') }}">Esqueci minha senha</a>
+          </div>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" required />
+
+          <label class="remember-option" for="remember">
+            <input id="remember" name="remember" type="checkbox" />
+            <span>Lembrar meus dados neste dispositivo</span>
+          </label>
+
+          <button class="btn btn-primary login-submit" type="submit">Entrar</button>
+          <p class="login-register">Ainda não tem uma conta? <a href="{{ url_for('cadastro_estabelecimento') }}">Criar conta</a></p>
+          <a class="back-link login-back" href="{{ url_for('sobre_nos') }}">← Conheça o Valida+</a>
+        </form>
+      </section>
+    </main>
+  {% include "mensagens.html" %}</body>
+</html>

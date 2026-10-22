@@ -1,0 +1,12 @@
+venv/
+**/venv/
+**/__pycache__/
+**/.env
+**/.session-secret
+*.log
+.venv/
+**/.venv/
+**/.env.*
+!**/.env.example
+artifacts/
+valida_mais/valida_mais/_try_db.py

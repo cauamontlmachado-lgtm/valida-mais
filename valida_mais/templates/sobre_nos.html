@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Conheça o Valida+: uma ferramenta para acompanhar os lotes, as validades e as perdas do seu mercado.">
+    <title>Sobre nós | Valida+</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+  </head>
+  <body class="about-page">
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+    <header class="about-header">
+      <a class="brand about-brand" href="{{ url_for('sobre_nos') }}" aria-label="Valida+, página inicial">
+        <span class="brand-mark" aria-hidden="true">V+</span>
+        <span>valida<span class="brand-plus">+</span><small>GESTÃO DE VALIDADE</small></span>
+      </a>
+      <nav class="about-nav" aria-label="Navegação principal">
+        <a href="#sobre" aria-current="page">Sobre nós</a>
+        <a href="#como-funciona">Como funciona</a>
+        {% if current_user %}
+        <a class="btn btn-primary" href="{{ url_for('index') }}">Ir para meu painel</a>
+        {% else %}
+        <a href="{{ url_for('login') }}">Entrar</a>
+        <a class="btn btn-primary" href="{{ url_for('cadastro_estabelecimento') }}">Criar conta</a>
+        {% endif %}
+      </nav>
+    </header>
+    <main id="conteudo" tabindex="-1">
+      <section class="about-hero" id="sobre" aria-labelledby="about-title">
+        <div class="about-intro">
+          <span class="eyebrow">SOBRE O VALIDA+</span>
+          <h1 id="about-title">Mais atenção às validades.<br>Menos perdas no seu mercado.</h1>
+          <p class="about-lead">Quem cuida de um mercado tem muita coisa para resolver. O Valida+ reúne os lotes e os vencimentos cadastrados para ajudar você a decidir o que precisa de atenção primeiro.</p>
+          <div class="about-actions">
+            {% if current_user %}
+            <a class="btn btn-primary" href="{{ url_for('index') }}">Acessar meu painel</a>
+            {% else %}
+            <a class="btn btn-primary" href="{{ url_for('cadastro_estabelecimento') }}">Cadastrar meu estabelecimento</a>
+            <a class="about-secondary" href="{{ url_for('login') }}">Já tenho uma conta</a>
+            {% endif %}
+          </div>
+        </div>
+        <aside class="about-purpose" aria-labelledby="purpose-title">
+          <span class="about-purpose-mark" aria-hidden="true">V+</span>
+          <h2 id="purpose-title">Nossa proposta</h2>
+          <p>Ajudar pequenos mercados a acompanhar a validade das mercadorias e registrar as perdas com clareza.</p>
+          <p>Você informa os lotes. O sistema organiza os prazos e mantém o histórico das baixas registradas.</p>
+          <a href="#como-funciona">Veja como começar <span aria-hidden="true">↓</span></a>
+        </aside>
+      </section>
+      <section class="about-how" id="como-funciona" aria-labelledby="how-title">
+        <div class="about-section-heading"><span class="eyebrow">DO RECEBIMENTO À CONFERÊNCIA</span><h2 id="how-title">Como o Valida+ ajuda no dia a dia</h2></div>
+        <ol class="about-steps">
+          <li><span class="about-step-number" aria-hidden="true">01</span><h3>Cadastre a mercadoria</h3><p>Informe o produto, o lote, a quantidade e a data de validade de cada entrega.</p></li>
+          <li><span class="about-step-number" aria-hidden="true">02</span><h3>Confira os vencimentos</h3><p>Veja os lotes vencidos e os que vencem nos próximos dias para planejar sua ação.</p></li>
+          <li><span class="about-step-number" aria-hidden="true">03</span><h3>Registre as perdas</h3><p>Informe a quantidade retirada e o motivo. Consulte depois o histórico de cada lote.</p></li>
+        </ol>
+      </section>
+      <section class="about-scope" aria-labelledby="scope-title"><h2 id="scope-title">Uma ferramenta com foco em validade</h2><p>O Valida+ acompanha as informações que você cadastra. Vendas e informações fiscais não são importadas automaticamente. Para manter os saldos úteis, confira os registros com as mercadorias do seu mercado.</p></section>
+    </main>
+    <footer class="about-footer"><span>Valida+ · Gestão de validade para o seu mercado</span><a href="{{ url_for('login') }}">Acessar minha conta</a></footer>
+    {% include 'mensagens.html' %}
+  </body>
+</html>

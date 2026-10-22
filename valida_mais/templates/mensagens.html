@@ -1,0 +1,4 @@
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}<div class="flash-container" role="status">{% for category, message in messages %}<p class="flash-message {{ category }}">{{ message }}</p>{% endfor %}</div>{% endif %}
+{% endwith %}
+{% if current_user %}<form class="logout-form" method="post" action="{{ url_for('sair') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline" type="submit">Sair da conta</button></form>{% endif %}

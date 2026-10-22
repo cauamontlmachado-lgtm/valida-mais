@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Registrar baixa | Valida+</title><link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}"><script src="{{ url_for('static', filename='app.js') }}" defer></script><meta name="csrf-token" content="{{ csrf_token() }}"></head>
+<body class="auth-page" data-page="confirmacao-baixa"><main class="confirmation-card">
+<a class="back-link" href="{{ url_for('detalhes_lote', lote_id=lot.id) }}">← Voltar aos detalhes</a><div class="confirmation-heading"><span class="confirmation-icon">!</span><div><h1>Registrar baixa</h1><p>Confira o lote e informe a quantidade retirada do estoque.</p></div></div>
+<section class="discard-product"><div><strong>{{ lot.name }}</strong><small>Lote {{ lot.lot }} · Validade {{ lot.expiry[8:10] }}/{{ lot.expiry[5:7] }}/{{ lot.expiry[:4] }}</small></div></section>
+<form class="confirmation-form" data-lot="{{ lot.id }}" data-cost="{{ lot.cost }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="confirmation-info"><span>Quantidade disponível</span><strong>{{ lot.quantity }} unidades</strong><span>Valor da baixa</span><strong id="discard-value">—</strong></div>
+<label for="discard-quantity">Quantidade retirada</label><input id="discard-quantity" name="quantity" type="number" min="1" max="{{ lot.quantity }}" step="1" required {% if lot.quantity == 0 %}disabled{% endif %}>
+<label for="discard-reason">Motivo</label><select id="discard-reason" name="reason" required><option value="">Selecione</option><option value="vencimento">Produto vencido</option><option value="avaria">Avaria</option><option value="perda">Perda de estoque</option><option value="outro">Outro motivo</option></select>
+<label for="discard-note">Observação (opcional)</label><textarea id="discard-note" name="note" rows="3" maxlength="2000"></textarea>
+<div class="warning-note"><p>Ao confirmar, o saldo será reduzido e a movimentação ficará registrada no histórico.</p></div><button class="btn btn-primary" type="submit" {% if lot.quantity == 0 %}disabled{% endif %}>Confirmar baixa</button></form></main>{% include "mensagens.html" %}</body></html>
