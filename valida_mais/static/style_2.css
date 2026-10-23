@@ -1324,3 +1324,99 @@ input, select, textarea { caret-color: var(--ink); }
   .about-how { padding-block: 32px; }
   .about-scope { padding: 24px; }
 }
+
+
+
+body.login-page {
+    min-height: 100vh;
+
+    background-image:
+        linear-gradient(
+            rgba(0, 0, 0, 0.70),
+            rgba(0, 0, 0, 0.70)
+        ),
+        url("images/deposito.jpg.jpg");
+
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+}
+
+
+/* Fotografia no painel esquerdo do login */
+body.login-page .login-brand-panel {
+    background-image:
+        linear-gradient(
+            rgba(0, 0, 0, 0.55),
+            rgba(0, 0, 0, 0.55)
+        ),
+        url("/static/images/deposito.jpg.jpg") !important;
+
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+
+
+/* Background da página Sobre nós */
+body.about-page {
+    min-height: 100vh;
+
+    background-image:
+        linear-gradient(
+            rgba(0, 0, 0, 0.55),
+             rgba(0, 0, 0, 0.55)
+        ),
+        url("/static/images/deposito2.jpg");
+
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+}
+
+
+/* Textos brancos nas páginas com fundo de depósito */
+
+/* Página Sobre nós e Como funciona */
+body.about-page h1,
+body.about-page h2,
+body.about-page h3,
+body.about-page p,
+body.about-page .eyebrow,
+body.about-page .about-steps,
+body.about-page .about-steps h3,
+body.about-page .about-steps p {
+    color: #ffffff;
+}
+
+/* Links do menu superior */
+body.about-page .about-nav a:not(.btn) {
+    color: #ffffff;
+}
+
+/* Nome e subtítulo da marca */
+body.about-page .brand,
+body.about-page .brand small {
+    color: #ffffff;
+}
+
+/* Corrigir os textos dos cards da página Sobre nós */
+
+/* Card Nossa proposta */
+body.about-page .about-purpose,
+body.about-page .about-purpose h2,
+body.about-page .about-purpose h3,
+body.about-page .about-purpose p {
+    color: #172544;
+}
+
+/* Card Uma ferramenta com foco em validade */
+body.about-page .about-scope,
+body.about-page .about-scope h2,
+body.about-page .about-scope h3,
+body.about-page .about-scope p {
+    color: #172544;
+}
