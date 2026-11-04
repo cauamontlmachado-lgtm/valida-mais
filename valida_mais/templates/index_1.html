@@ -29,7 +29,7 @@
       <main class="main-content">
         <header class="topbar">
           <div>
-            <span class="eyebrow">PAINEL DE CONTROLE</span>
+            <span class="eyebrow">HOJE NO SEU ESTOQUE</span>
             <h1>Visão geral</h1>
           </div>
           <div class="top-actions">
@@ -37,18 +37,30 @@
             <div class="user-avatar">{{ current_user.nome[:1]|upper }}</div>
           </div>
         </header>
-        <section class="welcome-card">
-          <div>
-            <span class="welcome-tag">PAINEL DO MERCADINHO</span>
-            <h2>Comece registrando seus produtos.</h2>
-            <p>Cadastre os lotes do seu estoque para acompanhar as datas de validade.</p>
-            <a class="btn btn-light" href="/produtos">Cadastrar produto <span>→</span></a>
-          </div>
-          <div class="welcome-illustration">
-            <div class="illustration-circle">✓</div>
-            <div class="illustration-label">Estoque sob controle</div>
-          </div>
-        </section>
+        
+<section class="welcome-card">
+  <div>
+    <span class="welcome-tag">RESUMO ATUALIZADO</span>
+
+    <h2>Bem-vindo ao Valida+!</h2>
+
+    <p>
+      Confira os lotes que precisam de atenção
+      e comece pelos produtos vencidos.
+    </p>
+
+    <a class="btn btn-light" href="/produtos">
+      Ver lotes prioritários
+      <span aria-hidden="true">→</span>
+    </a>
+  </div>
+
+  <div class="welcome-illustration" aria-hidden="true">
+    <div class="illustration-circle">✓</div>
+    <div class="illustration-label">Estoque sob controle</div>
+  </div>
+</section>
+
         <section class="stats-grid">
           <article class="stat-card">
             <div class="stat-top">
@@ -83,7 +95,7 @@
           <article class="panel expiring-panel">
             <div class="panel-heading">
               <div>
-                <h3>Próximos vencimentos</h3>
+                <h3>Lotes prioritários</h3>
                 <p>Os lotes cadastrados que exigem atenção aparecerão aqui.</p>
               </div>
               <a class="text-link" href="/validade">Ver todos →</a>
@@ -105,7 +117,7 @@
           <article class="panel action-panel">
             <div class="panel-heading">
               <div>
-                <h3>Ações recomendadas</h3>
+                <h3>O que fazer agora</h3>
                 <p>Pequenas ações, menos desperdício.</p>
               </div>
             </div>

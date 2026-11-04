@@ -9,12 +9,11 @@ from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
 from zoneinfo import ZoneInfo
-
+from uuid import UUID
 import psycopg2
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 from db import get_cursor
-
 ROOT = Path(__file__).resolve().parent
 LOCAL_TZ = ZoneInfo('America/Sao_Paulo')
 
@@ -261,8 +260,6 @@ def produtos():
 @login_required
 def validade():
     return render_template('validade.html')
-
-
 LOT_SQL = '''SELECT l.id,p.id AS product_id,p.nome AS name,p.codigo_barras AS barcode,
     p.categoria AS category,l.numero_lote AS lot,l.quantidade_atual AS quantity,
     l.data_validade::text AS expiry,l.custo_unitario AS cost,l.criado_em AS created
@@ -335,14 +332,16 @@ def api_produtos():
                             return jsonify(erro=f'Este código de barras já pertence ao produto "{product["nome"]}" (categoria: {product["categoria"]}). Use os dados desse produto para adicionar um novo lote.', campo='barcode'), 409
                 else:
                     # Produtos sem código continuam permitidos; o nome identifica o cadastro.
-                    cur.execute("SELECT id,categoria FROM produtos WHERE estabelecimento_id=%s AND lower(nome)=lower(%s) AND COALESCE(btrim(codigo_barras),'')='' ORDER BY id LIMIT 2", (establishment,name))
+                    cur.execute("SELECT id,categoria,ativo FROM produtos WHERE estabelecimento_id=%s AND lower(nome)=lower(%s) AND COALESCE(btrim(codigo_barras),'')='' ORDER BY id LIMIT 2", (establishment,name))
                     matches = cur.fetchall()
                     if len(matches) > 1:
                         return jsonify(erro='Há mais de um cadastro sem código para este nome. Revise os produtos antes de adicionar outro lote.'), 409
                     product = matches[0] if matches else None
                 if product:
+                    if not product['ativo']:
+                        return jsonify(erro='Este produto está inativo.'), 409
                     product_id = product['id']
-                    if product['categoria'] != category:
+                    if product['categoria'].strip().casefold() != category.strip().casefold():
                         raise ValueError('Este produto já está cadastrado em outra categoria.')
                 else:
                     cur.execute('INSERT INTO produtos (estabelecimento_id,nome,codigo_barras,categoria) VALUES (%s,%s,%s,%s) RETURNING id', (establishment,name,barcode or None,category))
@@ -363,32 +362,132 @@ def api_produtos():
 @login_required
 def api_baixar_lote(lote_id):
     data = request.get_json(silent=True)
-    if not isinstance(data,dict):
+    if not isinstance(data, dict):
         abort(400, description='Dados inválidos.')
     try:
         quantity = integer(data.get('quantity'))
-        reason = text(data,'reason',30)
-        note = text(data,'note',2000,False)
-        operation = text(data,'operation_key',64)
-        if reason not in {'vencimento','avaria','perda','outro'} or not re.fullmatch(r'[a-f0-9-]{36}', operation):
-            raise ValueError('Informe um motivo válido e atualize a página antes de confirmar.')
+        reason = text(data, 'reason', 30)
+        note = text(data, 'note', 2000, False)
+        operation = text(data, 'operation_key', 64)
+        if reason not in {'vencimento', 'avaria', 'perda', 'outro'}:
+            raise ValueError('Informe um motivo válido.')
+        if str(UUID(operation)) != operation:
+            raise ValueError('Chave de operação inválida.')
     except ValueError as exc:
         return jsonify(erro=str(exc)), 400
     with get_cursor(commit=True) as cur:
-        cur.execute('SELECT l.quantidade_atual,l.data_validade,l.custo_unitario FROM lotes l JOIN produtos p ON p.id=l.produto_id WHERE l.id=%s AND p.estabelecimento_id=%s FOR UPDATE OF l', (lote_id,g.user['estabelecimento_id']))
+        cur.execute('''
+            SELECT l.quantidade_atual, l.data_validade, l.custo_unitario
+            FROM lotes l
+            JOIN produtos p ON p.id = l.produto_id
+            WHERE l.id = %s AND p.estabelecimento_id = %s
+            FOR UPDATE OF l
+        ''', (lote_id, g.user['estabelecimento_id']))
         lot = cur.fetchone()
         if not lot:
             abort(404, description='Lote não encontrado.')
-        cur.execute('SELECT id FROM baixas_estoque WHERE lote_id=%s AND chave_operacao=%s', (lote_id,operation))
+        cur.execute(
+            'SELECT id FROM baixas_estoque '
+            'WHERE lote_id = %s AND chave_operacao = %s',
+            (lote_id, operation)
+        )
         if cur.fetchone():
-            return jsonify(mensagem='Baixa já registrada.')
+            return jsonify(mensagem='Baixa já registrada.'), 200
         if quantity > lot['quantidade_atual']:
             return jsonify(erro='A quantidade excede o saldo disponível.'), 400
         if reason == 'vencimento' and lot['data_validade'] >= today_local():
             return jsonify(erro='Este lote ainda está no prazo de validade. Confira o motivo da baixa.'), 400
-        cur.execute('INSERT INTO baixas_estoque (lote_id,usuario_id,quantidade,motivo,observacao,custo_unitario,chave_operacao) VALUES (%s,%s,%s,%s,%s,%s,%s)', (lote_id,g.user['id'],quantity,reason,note or None,lot['custo_unitario'],operation))
-        cur.execute('UPDATE lotes SET quantidade_atual=quantidade_atual-%s,atualizado_em=CURRENT_TIMESTAMP WHERE id=%s', (quantity,lote_id))
-    return jsonify(mensagem='Baixa registrada com sucesso.')
+        cur.execute(
+            'INSERT INTO baixas_estoque '
+            '(lote_id, usuario_id, quantidade, motivo, observacao, custo_unitario, chave_operacao) '
+            'VALUES (%s, %s, %s, %s, %s, %s, %s)',
+            (lote_id, g.user['id'], quantity, reason, note or None,
+             lot['custo_unitario'], operation)
+        )
+        cur.execute(
+            'UPDATE lotes SET quantidade_atual = quantidade_atual - %s, '
+            'atualizado_em = CURRENT_TIMESTAMP WHERE id = %s',
+            (quantity, lote_id)
+        )
+    return jsonify(mensagem='Baixa registrada com sucesso.'), 200
+
+
+@app.put('/api/lotes/<int:lote_id>')
+@login_required
+def atualizar_lote(lote_id):
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict):
+        return jsonify(erro='Dados inválidos.'), 400
+    try:
+        nova_validade = date.fromisoformat(
+            str(dados.get('expiry', ''))
+        )
+    except ValueError:
+        return jsonify(erro='Informe uma data válida.'), 400
+    with get_cursor(commit=True) as cur:
+        cur.execute("""
+            UPDATE lotes AS l
+            SET data_validade = %s,
+                atualizado_em = CURRENT_TIMESTAMP
+            FROM produtos AS p
+            WHERE l.produto_id = p.id
+              AND l.id = %s
+              AND p.estabelecimento_id = %s
+            RETURNING l.id
+        """, (
+            nova_validade,
+            lote_id,
+            g.user['estabelecimento_id']
+        ))
+        atualizado = cur.fetchone()
+    if not atualizado:
+        return jsonify(erro='Lote não encontrado.'), 404
+    return jsonify(
+        mensagem='Lote atualizado com sucesso!'
+    ), 200
+
+
+@app.delete('/api/lotes/<int:lote_id>')
+@login_required
+def excluir_lote(lote_id):
+    with get_cursor(commit=True) as cur:
+        cur.execute("""
+            SELECT l.id, l.quantidade_inicial,
+                   l.quantidade_atual
+            FROM lotes AS l
+            JOIN produtos AS p ON p.id = l.produto_id
+            WHERE l.id = %s
+              AND p.estabelecimento_id = %s
+            FOR UPDATE OF l
+        """, (
+            lote_id,
+            g.user['estabelecimento_id']
+        ))
+        lote = cur.fetchone()
+        if not lote:
+            return jsonify(
+                erro='Lote não encontrado.'
+            ), 404
+        cur.execute("""
+            SELECT 1 FROM baixas_estoque
+            WHERE lote_id = %s
+            LIMIT 1
+        """, (lote_id,))
+        possui_historico = cur.fetchone() is not None
+        if (possui_historico or
+                lote['quantidade_inicial'] !=
+                lote['quantidade_atual']):
+            return jsonify(
+                erro='Este lote possui movimentações '
+                     'e não pode ser excluído.'
+            ), 409
+        cur.execute(
+            'DELETE FROM lotes WHERE id = %s',
+            (lote_id,)
+        )
+    return jsonify(
+        mensagem='Lote excluído com sucesso!'
+    ), 200
 
 
 @app.get('/api/db-check')
@@ -397,7 +496,5 @@ def db_check():
     with get_cursor() as cur:
         cur.execute('SELECT current_database() AS banco')
         return jsonify(ok=True, banco=cur.fetchone()['banco'])
-
-
 if __name__ == '__main__':
     app.run(host='127.0.0.1', port=int(os.getenv('PORT','5000')), debug=False)
