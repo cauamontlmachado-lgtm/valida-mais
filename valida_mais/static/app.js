@@ -32,8 +32,37 @@ function itemRow(item, mode = "expiry") {
   const thumb = '<span class="product-thumb">📦</span>';
   if (mode === "dashboard")
     return `<tr><td><div class="product-cell">${thumb}<a href="/lote/${item.id}">${item.name}<small class="product-sub">${item.lot}</small></a></div></td><td>${item.quantity} un.</td><td>${dateBR(item.expiry)}</td><td><span class="status-tag ${s.cls}">${s.label}</span></td></tr>`;
-  if (mode === "products")
-    return `<tr><td><div class="product-cell">${thumb}<a href="/lote/${item.id}">${item.name}<small class="product-sub">${item.lot}</small></a></div></td><td>${item.barcode || "—"}</td><td>${item.category}</td><td>${item.quantity} un.</td><td>${dateBR(item.expiry)}</td><td><a class="text-link" href="/lote/${item.id}">Detalhes →</a></td></tr>`;
+  
+if (mode === "products")
+  return `
+    <tr>
+      <td>
+        <div class="product-cell">
+          ${thumb}
+          <a href="/lote/${item.id}">
+            ${item.name}
+            <small class="product-sub">${item.lot}</small>
+          </a>
+        </div>
+      </td>
+      <td>${item.barcode || "—"}</td>
+      <td>${item.category}</td>
+      <td>${item.quantity} un.</td>
+      <td>${dateBR(item.expiry)}</td>
+      <td>
+        <a class="text-link" href="/lote/${item.id}">
+          Detalhes →
+        </a>
+        <button
+          type="button"
+          class="btn btn-outline add-lot-btn"
+          data-product-id="${item.product_id}"
+        >
+          + Adicionar lote
+        </button>
+      </td>
+    </tr>`;
+
   const prazo =
     s.days < 0 ? `há ${Math.abs(s.days)} dia(s)` : s.days === 0 ? "Hoje" : `em ${s.days} dia(s)`;
   return `<tr><td><div class="product-cell">${thumb}<a href="/lote/${item.id}">${item.name}<small class="product-sub">${item.lot}</small></a></div></td><td>${item.quantity} un.</td><td>${dateBR(item.expiry)}</td><td>${prazo}</td><td>${money(value)}</td><td><span class="status-tag ${s.cls}">${s.label}</span></td></tr>`;
@@ -106,7 +135,7 @@ function initProducts() {
     try { registeredItems = await api('/api/produtos'); }
     catch { showToast('Cadastro salvo. Atualize a página para recarregar o estoque.'); return; }
     render();
-    showToast("Produto e lote cadastrados com sucesso!");
+    showToast("Produto e lote cadastrados com sucesso!", "sucesso");
     } catch (error) {
       errorBox.textContent = error.message;
       errorBox.classList.remove('hidden');
@@ -114,6 +143,100 @@ function initProducts() {
     }
     finally { button.disabled = false; }
   });
+  
+  // Entrada de lotes em produtos existentes
+  const lotModal = $("#add-lot-modal");
+  const lotForm = $("#add-lot-form");
+  const lotError = $("#add-lot-error");
+  let lastLotTrigger = null;
+
+  function closeLotModal() {
+    lotModal.classList.add("hidden");
+    lotForm.reset();
+    lotError.classList.add("hidden");
+    lotError.textContent = "";
+    lastLotTrigger?.focus();
+  }
+
+  $("#products-table").addEventListener("click", (event) => {
+    const button = event.target.closest(".add-lot-btn");
+
+    if (!button) return;
+
+    const productId = Number(button.dataset.productId);
+    const product = getItems().find(
+      (item) => Number(item.product_id) === productId
+    );
+
+    if (!product) {
+      showToast("Produto não encontrado.");
+      return;
+    }
+
+    lastLotTrigger = button;
+    $("#add-lot-product-id").value = productId;
+    $("#add-lot-product-name").textContent = product.name;
+
+    lotModal.classList.remove("hidden");
+    lotForm.elements.namedItem("lot").focus();
+  });
+
+  $("#close-add-lot").addEventListener("click", closeLotModal);
+  $("#cancel-add-lot").addEventListener("click", closeLotModal);
+
+  lotModal.addEventListener("click", (event) => {
+    if (event.target === lotModal) closeLotModal();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" &&
+        !lotModal.classList.contains("hidden")) {
+      closeLotModal();
+    }
+  });
+
+  lotForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const button = lotForm.querySelector('button[type="submit"]');
+    const productId = $("#add-lot-product-id").value;
+    const formData = new FormData(lotForm);
+
+    lotError.textContent = "";
+    lotError.classList.add("hidden");
+    button.disabled = true;
+
+    try {
+      const result = await api(
+        `/api/produtos/${productId}/lotes`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            lot: formData.get("lot").trim(),
+            quantity: Number(formData.get("quantity")),
+            expiry: formData.get("expiry"),
+            cost: formData.get("cost")
+          })
+        }
+      );
+
+      registeredItems = await api("/api/produtos");
+      render();
+      closeLotModal();
+
+      showToast(
+        result.mensagem || "Lote adicionado com sucesso!",
+        "sucesso"
+      );
+
+    } catch (error) {
+      lotError.textContent = error.message;
+      lotError.classList.remove("hidden");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   render();
 }
 function initExpiry() {
@@ -153,13 +276,31 @@ function initExpiry() {
   $("#expiry-filter").addEventListener("change", render);
   render();
 }
-function showToast(msg) {
-  let el = $("#toast");
-  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role','alert'); document.body.append(el); }
+
+let toastTimer;
+
+function showToast(msg, tipo = "sucesso") {
+  let el = document.querySelector("#toast");
+
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    document.body.appendChild(el);
+  }
+
+  clearTimeout(toastTimer);
+
+  el.className = `toast toast-${tipo}`;
+  el.setAttribute("role", tipo === "erro" ? "alert" : "status");
+
   el.textContent = msg;
   el.classList.remove("hidden");
-  setTimeout(() => el.classList.add("hidden"), 2600);
+
+  toastTimer = setTimeout(() => {
+    el.classList.add("hidden");
+  }, 3500);
 }
+
 document.addEventListener("DOMContentLoaded", async () => {
   const page = document.body.dataset.page;
   try {
@@ -190,13 +331,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         const body = Object.fromEntries(new FormData(form)); body.operation_key = operationKey;
         await api(`/api/lotes/${form.dataset.lot}/baixas`, {method:'POST', body:JSON.stringify(body)});
         location.href = `/lote/${form.dataset.lot}`;
-      } catch (error) { showToast(error.message); button.disabled = false; }
+      } catch (error) { showToast(error.message, "erro"); button.disabled = false; }
     });
   }
   } catch (error) {
     const state = document.querySelector('.status-pill');
     if (state) state.textContent = 'Não foi possível carregar';
-    showToast(error.message);
+    showToast(error.message, "erro");
     const target = $('#products-empty') || $('#expiry-empty');
     if (target) { target.textContent = 'Não foi possível carregar os registros. Atualize a página para tentar novamente.'; target.classList.remove('hidden'); }
   }

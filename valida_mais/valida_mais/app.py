@@ -358,6 +358,87 @@ def api_produtos():
         return jsonify(cur.fetchall())
 
 
+@app.post('/api/produtos/<int:produto_id>/lotes')
+@login_required
+def adicionar_lote_produto(produto_id):
+    dados = request.get_json(silent=True)
+
+    if not isinstance(dados, dict):
+        return jsonify(erro='Dados inválidos.'), 400
+
+    try:
+        numero_lote = text(dados, 'lot', 80)
+        quantidade = integer(dados.get('quantity'))
+        validade = date.fromisoformat(str(dados.get('expiry', '')))
+        custo = Decimal(str(dados.get('cost', '')))
+
+        if (not custo.is_finite() or custo < 0
+                or custo >= Decimal('10000000000')
+                or custo != custo.quantize(Decimal('0.01'))):
+            raise ValueError('Custo unitário inválido.')
+
+    except (ValueError, InvalidOperation) as erro:
+        return jsonify(erro=str(erro)), 400
+
+    try:
+        with get_cursor(commit=True) as cur:
+            cur.execute("""
+                SELECT id
+                FROM produtos
+                WHERE id = %s
+                  AND estabelecimento_id = %s
+                  AND ativo = TRUE
+                FOR UPDATE
+            """, (produto_id, g.user['estabelecimento_id']))
+
+            if not cur.fetchone():
+                return jsonify(
+                    erro='Produto não encontrado ou inativo.'
+                ), 404
+
+            cur.execute("""
+                SELECT id FROM lotes
+                WHERE produto_id = %s AND numero_lote = %s
+            """, (produto_id, numero_lote))
+
+            if cur.fetchone():
+                return jsonify(
+                    erro='Este lote já está cadastrado para o produto.'
+                ), 409
+
+            cur.execute("""
+                INSERT INTO lotes (
+                    produto_id,
+                    numero_lote,
+                    quantidade_inicial,
+                    quantidade_atual,
+                    custo_unitario,
+                    data_validade
+                )
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id
+            """, (
+                produto_id,
+                numero_lote,
+                quantidade,
+                quantidade,
+                custo,
+                validade
+            ))
+
+            novo_id = cur.fetchone()['id']
+
+        return jsonify(
+            mensagem='Entrada de estoque registrada com sucesso!',
+            lote_id=novo_id
+        ), 201
+
+    except psycopg2.IntegrityError:
+        return jsonify(
+            erro='Não foi possível cadastrar o lote. Verifique se já existe.'
+        ), 409
+
+
 @app.post('/api/lotes/<int:lote_id>/baixas')
 @login_required
 def api_baixar_lote(lote_id):

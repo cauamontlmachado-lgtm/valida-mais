@@ -156,6 +156,102 @@
             </form>
           </div>
         </div>
+        
+<div
+  class="modal-backdrop hidden"
+  id="add-lot-modal"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="add-lot-title"
+>
+  <div class="modal">
+
+    <div class="modal-heading">
+      <div>
+        <span class="eyebrow">ENTRADA DE ESTOQUE</span>
+        <h2 id="add-lot-title">Adicionar lote</h2>
+        <p id="add-lot-product-name"></p>
+      </div>
+
+      <button
+        type="button"
+        class="icon-button"
+        id="close-add-lot"
+        aria-label="Fechar"
+      >×</button>
+    </div>
+
+    <form id="add-lot-form">
+      <input type="hidden" id="add-lot-product-id">
+
+      <div class="form-grid">
+
+        <label>
+          Número do lote
+          <input
+            name="lot"
+            maxlength="80"
+            required
+            placeholder="Ex.: LT-2026-001"
+          >
+        </label>
+
+        <label>
+          Quantidade recebida
+          <input
+            name="quantity"
+            type="number"
+            min="1"
+            step="1"
+            required
+          >
+        </label>
+
+        <label>
+          Data de validade
+          <input
+            name="expiry"
+            type="date"
+            required
+          >
+        </label>
+
+        <label>
+          Custo unitário (R$)
+          <input
+            name="cost"
+            type="number"
+            min="0"
+            step="0.01"
+            required
+          >
+        </label>
+
+      </div>
+
+      <p
+        id="add-lot-error"
+        class="form-error hidden"
+        role="alert"
+      ></p>
+
+      <div class="modal-actions">
+        <button
+          type="button"
+          class="btn btn-outline"
+          id="cancel-add-lot"
+        >Cancelar</button>
+
+        <button
+          type="submit"
+          class="btn btn-primary"
+        >Confirmar entrada</button>
+      </div>
+    </form>
+
+  </div>
+</div>
+
         <div class="toast hidden" id="toast" role="status"></div>
         <footer>Valida+ <span>•</span> Gestão de validade</footer>
       </main>
