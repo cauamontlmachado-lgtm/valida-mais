@@ -38,10 +38,38 @@
           <input id="email" name="email" type="email" autocomplete="email" placeholder="voce@empresa.com" required />
 
           <div class="password-label">
-            <label for="password">Senha</label>
-            <a href="{{ url_for('recuperar_senha') }}">Esqueci minha senha</a>
-          </div>
-          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" required />
+  <label for="password">Senha</label>
+  <a href="{{ url_for('recuperar_senha') }}">Esqueci minha senha</a>
+</div>
+
+<div class="campo-senha">
+  <input
+    id="password"
+    name="password"
+    type="password"
+    autocomplete="current-password"
+    placeholder="Digite sua senha"
+    required
+  />
+
+  <button
+    type="button"
+    class="toggle-senha"
+    aria-label="Mostrar senha"
+    aria-pressed="false"
+    aria-controls="password"
+  >
+    <svg class="icone-olho" width="20" height="20"
+     viewBox="0 0 24 24" fill="none"
+     stroke="currentColor" stroke-width="2"
+     stroke-linecap="round" stroke-linejoin="round"
+     aria-hidden="true">
+  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+  <circle cx="12" cy="12" r="3"/>
+  <path class="risco-olho" d="M3 21 21 3"/>
+</svg>
+  </button>
+</div>
 
           <label class="remember-option" for="remember">
             <input id="remember" name="remember" type="checkbox" />

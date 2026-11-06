@@ -342,3 +342,27 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (target) { target.textContent = 'Não foi possível carregar os registros. Atualize a página para tentar novamente.'; target.classList.remove('hidden'); }
   }
 });
+
+
+document.querySelectorAll(".toggle-senha").forEach(botao => {
+    botao.addEventListener("click", function () {
+        const idCampo = this.getAttribute("aria-controls");
+        const input = document.getElementById(idCampo);
+
+        if (!input) return;
+
+        const mostrar = input.type === "password";
+
+        input.type = mostrar ? "text" : "password";
+
+        this.setAttribute(
+            "aria-label",
+            mostrar ? "Ocultar senha" : "Mostrar senha"
+        );
+
+        this.setAttribute(
+            "aria-pressed",
+            String(mostrar)
+        );
+    });
+});

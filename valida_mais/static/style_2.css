@@ -1174,7 +1174,9 @@ footer span {
   font-weight: 700;
 }
 .login-form > input[type="email"],
-.login-form > input[type="password"] {
+.login-form .campo-senha input[type="password"],
+.login-form .campo-senha input[type="text"]
+{
   width: 100%;
   height: 46px;
   margin-bottom: 19px;
@@ -1533,4 +1535,95 @@ body[data-page="dashboard"] .status-tag::before {
     body[data-page="dashboard"] .content-grid {
         grid-template-columns: minmax(0, 1fr);
     }
+}
+
+
+/* Campos de senha */
+.campo-senha {
+    position: relative;
+    display: block;
+    width: 100%;
+}
+
+.campo-senha input {
+    width: 100%;
+    padding-right: 56px !important;
+    box-sizing: border-box;
+}
+
+/* Corrige o alinhamento no login */
+.login-form .campo-senha {
+    margin-bottom: 19px;
+}
+
+.login-form .campo-senha input {
+    margin-bottom: 0;
+}
+
+/* Botão mostrar/ocultar senha */
+.campo-senha .toggle-senha {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+
+    width: 40px;
+    height: 40px;
+    padding: 0;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    color: #3159d9;
+    cursor: pointer;
+    z-index: 2;
+}
+
+.campo-senha .toggle-senha:hover {
+    background: #edf2ff;
+    border-radius: 8px;
+}
+
+.campo-senha .toggle-senha:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+}
+
+/* Ícone do olho */
+.toggle-senha .icone-olho {
+    display: block;
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: #3159d9;
+    stroke-width: 2;
+    opacity: 1;
+    visibility: visible;
+    flex-shrink: 0;
+}
+
+.risco-olho {
+    display: none;
+}
+
+.toggle-senha[aria-pressed="true"] .risco-olho {
+    display: block;
+}
+
+/* Campos de senha do cadastro */
+.registration-form .grupo-senha {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.registration-form .grupo-senha label {
+    display: block;
+    font-size: 14px;
+    font-weight: 700;
+    color: #586176;
 }

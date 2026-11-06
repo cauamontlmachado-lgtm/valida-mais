@@ -25,8 +25,73 @@
           <label>CPF ou CNPJ<input name="document" required placeholder="000.000.000-00" /></label>
           <label>Telefone<input name="phone" type="tel" required autocomplete="tel" placeholder="(00) 00000-0000" /></label>
           <label class="form-full">E-mail de acesso<input name="email" type="email" required autocomplete="email" placeholder="voce@empresa.com" /></label>
-          <label>Senha<input name="password" type="password" required autocomplete="new-password" placeholder="Crie uma senha" /></label>
-          <label>Confirmar senha<input name="confirm_password" type="password" required autocomplete="new-password" placeholder="Repita a senha" /></label>
+          
+<!-- Senha -->
+<div class="grupo-senha">
+  <label for="cadastro-password">Senha</label>
+
+  <div class="campo-senha">
+    <input
+      id="cadastro-password"
+      name="password"
+      type="password"
+      required
+      autocomplete="new-password"
+      placeholder="Crie uma senha"
+    />
+
+    <button
+      type="button"
+      class="toggle-senha"
+      aria-label="Mostrar senha"
+      aria-pressed="false"
+      aria-controls="cadastro-password"
+    >
+      <svg class="icone-olho"
+           viewBox="0 0 24 24"
+           aria-hidden="true">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+        <circle cx="12" cy="12" r="3"/>
+        <path class="risco-olho" d="M3 21 21 3"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<!-- Confirmar senha -->
+<div class="grupo-senha">
+  <label for="cadastro-confirm-password">
+    Confirmar senha
+  </label>
+
+  <div class="campo-senha">
+    <input
+      id="cadastro-confirm-password"
+      name="confirm_password"
+      type="password"
+      required
+      autocomplete="new-password"
+      placeholder="Repita a senha"
+    />
+
+    <button
+      type="button"
+      class="toggle-senha"
+      aria-label="Mostrar senha"
+      aria-pressed="false"
+      aria-controls="cadastro-confirm-password"
+    >
+      <svg class="icone-olho"
+           viewBox="0 0 24 24"
+           aria-hidden="true">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+        <circle cx="12" cy="12" r="3"/>
+        <path class="risco-olho" d="M3 21 21 3"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
           <label class="form-full">Endereço<input name="address" required autocomplete="street-address" placeholder="Rua, número e bairro" /></label>
           <label>Cidade<input name="city" required autocomplete="address-level2" placeholder="Sua cidade" /></label>
           <label>Estado<select name="state" required><option value="">Selecione</option><option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option><option>ES</option><option>GO</option><option>MA</option><option>MT</option><option>MS</option><option>MG</option><option>PA</option><option>PB</option><option>PR</option><option>PE</option><option>PI</option><option>RJ</option><option>RN</option><option>RS</option><option>RO</option><option>RR</option><option>SC</option><option>SP</option><option>SE</option><option>TO</option></select></label>
