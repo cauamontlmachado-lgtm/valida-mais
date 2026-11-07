@@ -32,34 +32,54 @@ function itemRow(item, mode = "expiry") {
   const thumb = '<span class="product-thumb">📦</span>';
   if (mode === "dashboard")
     return `<tr><td><div class="product-cell">${thumb}<a href="/lote/${item.id}">${item.name}<small class="product-sub">${item.lot}</small></a></div></td><td>${item.quantity} un.</td><td>${dateBR(item.expiry)}</td><td><span class="status-tag ${s.cls}">${s.label}</span></td></tr>`;
-  
-if (mode === "products")
-  return `
-    <tr>
+  if (mode === "products")
+    return `
+  <tr>
       <td>
         <div class="product-cell">
           ${thumb}
           <a href="/lote/${item.id}">
             ${item.name}
-            <small class="product-sub">${item.lot}</small>
+            <small class="product-sub">
+              ${item.lot}
+            </small>
           </a>
         </div>
       </td>
-      <td>${item.barcode || "—"}</td>
+
       <td>${item.category}</td>
+
       <td>${item.quantity} un.</td>
+
       <td>${dateBR(item.expiry)}</td>
+
       <td>
-        <a class="text-link" href="/lote/${item.id}">
-          Detalhes →
-        </a>
-        <button
-          type="button"
-          class="btn btn-outline add-lot-btn"
-          data-product-id="${item.product_id}"
-        >
-          + Adicionar lote
-        </button>
+        <div class="inventory-actions">
+
+          <button
+            type="button"
+            class="btn btn-primary lot-action add-lot-btn"
+            data-product-id="${item.product_id}"
+            aria-label="Adicionar lote ao produto ${item.name}"
+          >
+            + Lote
+          </button>
+
+          ${
+            Number(item.quantity) > 0
+              ? `
+                <a
+                  class="btn btn-outline lot-action"
+                  href="/baixa/${item.id}"
+                  aria-label="Registrar baixa do lote ${item.lot}"
+                >
+                  Dar baixa
+                </a>
+              `
+              : `<span class="no-stock">Sem estoque</span>`
+          }
+
+        </div>
       </td>
     </tr>`;
 

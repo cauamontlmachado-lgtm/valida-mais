@@ -517,6 +517,98 @@ td:first-child {
   font-weight: 400;
   margin-top: 4px;
 }
+
+body[data-page="produtos"] .inventory-table {
+    width: 100%;
+    min-width: 720px;
+    border-collapse: collapse;
+    white-space: normal;
+}
+
+/* Distribuição das cinco colunas */
+
+body[data-page="produtos"] .inventory-table th:nth-child(1) {
+    width: 31%;
+}
+
+body[data-page="produtos"] .inventory-table th:nth-child(2) {
+    width: 13%;
+}
+
+body[data-page="produtos"] .inventory-table th:nth-child(3) {
+    width: 12%;
+}
+
+body[data-page="produtos"] .inventory-table th:nth-child(4) {
+    width: 16%;
+}
+
+body[data-page="produtos"] .inventory-table th:nth-child(5) {
+    width: 28%;
+}
+
+/* Espaçamentos das células */
+
+body[data-page="produtos"] .inventory-table th {
+    padding: 11px 10px;
+    font-size: 12px;
+}
+
+body[data-page="produtos"] .inventory-table td {
+    padding: 11px 10px;
+    font-size: 14px;
+    vertical-align: middle;
+}
+
+/* Nome do produto e número do lote */
+
+body[data-page="produtos"] .inventory-table .product-cell {
+    gap: 8px;
+}
+
+body[data-page="produtos"] .inventory-table .product-cell a {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+body[data-page="produtos"] .inventory-table .product-cell a:hover {
+    color: var(--purple);
+    text-decoration: underline;
+}
+
+body[data-page="produtos"] .inventory-table .product-sub {
+    font-size: 13px;
+    margin-top: 3px;
+}
+
+/* Manter os dados curtos na mesma linha */
+
+body[data-page="produtos"] .inventory-table td:nth-child(3),
+body[data-page="produtos"] .inventory-table td:nth-child(4) {
+    white-space: nowrap;
+}
+
+/* Botões de operação */
+
+body[data-page="produtos"] .inventory-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+}
+
+body[data-page="produtos"] .lot-action {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+body[data-page="produtos"] .no-stock {
+    font-size: 13px;
+    color: var(--muted);
+}
+
 .status-tag {
   display: inline-flex;
   align-items: center;

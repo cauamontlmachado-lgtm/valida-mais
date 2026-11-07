@@ -72,21 +72,22 @@
               <option>Higiene</option>
             </select>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Produto</th>
-                  <th>Código</th>
-                  <th>Categoria</th>
-                  <th>Quantidade</th>
-                  <th>Próxima validade</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="products-table"></tbody>
-            </table>
-          </div>
+          
+<div class="table-wrap">
+  <table class="inventory-table">
+    <thead>
+      <tr>
+        <th>Produto / Lote</th>
+        <th>Categoria</th>
+        <th>Estoque</th>
+        <th>Validade</th>
+        <th>Ações</th>
+      </tr>
+    </thead>
+    <tbody id="products-table"></tbody>
+  </table>
+</div>
+
           <div class="empty-state hidden" id="products-empty">
             Nenhum produto encontrado com esses filtros.
           </div>
