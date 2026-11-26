@@ -51,24 +51,13 @@ São perfis funcionais, não personas demográficas validadas. Considerar usuár
 
 ### 4.1. Avaliações reais SUS
 
-| Participante real | SUS (0–100) | Observações |
-|---|---:|---|
-| 1 | 60,0 | Sugeriu descontos para mercadorias próximas ao vencimento, registro de vendas com baixa no lote correto e cálculo da receita. Observou que alguns perecíveis de prazo curto podem dispensar lote. |
-| 2 | 52,5 | Perguntou: “Como que vejo a validade para dar a baixa?” |
-| **Média (n = 2)** | **56,25** | Referência inicial para melhorias de usabilidade; amostra pequena, não representativa do conjunto de usuários. |
+Base operacional: **duas avaliações reais**, com média SUS **56,25 (n = 2)**. As respostas, os escores individuais, a conferência aritmética, os relatos e as limitações estão centralizados em [docs/SUS.md](docs/SUS.md). O SUS não é porcentagem de satisfação nem comprovação de desempenho em tarefas; não se presume execução uniforme do fluxo pelos participantes.
 
-Somente participantes reais foram considerados. O escore SUS não é uma porcentagem de satisfação. Não se presume que o fluxo completo de teste recomendado tenha sido executado por ambos os participantes; não há métricas suficientes de tempo ou erros por tarefa.
-
-Os resultados reais acima são preservados conforme as fontes declaradas na versão 1.0. Os documentos originais e os registros das avaliações ainda precisam ser incorporados ao repositório com identificação da versão avaliada e cuidado com dados pessoais. Esta revisão não realizou recálculo nem verificação independente dos formulários originais.
+Em 26/11/2026, os cálculos foram conferidos a partir da tabela do relatório indicado pelo responsável e coincidiram com os valores já registrados neste PRD. O original reúne um terceiro registro, excluído da base operacional, e não distingue formalmente registros reais de simulados. Não usar sua média global ou repetição de comentários como evidência das duas avaliações reais. A origem consultada, seu hash e a pendência de localização do original no acervo `docs/` estão documentados em docs/SUS.md; formulários individuais não foram verificados separadamente.
 
 ### 4.2. Implicações para o produto
 
-| Evidência | Implicação | Requisito |
-|---|---|---|
-| Dificuldade para visualizar a validade na baixa | Avaliar visibilidade, legibilidade e compreensão de lote, validade e saldo já apresentados antes da confirmação | RF-09 |
-| Sugestão de desconto | Criar promoção no nível de produto, conforme decisão do responsável | RF-16 |
-| Sugestão de vendas e receita | Registrar venda por lote e atualizar saldo; consultar vendas diárias e receita | RF-15, RF-17 |
-| Perecíveis de prazo curto | Investigar fluxo simplificado, sem eliminar rastreabilidade automaticamente | DP-08 |
+A relação entre cada relato real e RF-04/08/09/15/16/17, RNF-03/04/05 e DP-08/10 está em [docs/SUS.md, §4](docs/SUS.md#4-evidências-reais-e-rastreabilidade). Recomendações do relatório não alteram decisões de produto: descontos continuam por produto (D-03), vendas vinculadas ao lote (D-02), e simplificação de perecíveis depende de DP-08. A dúvida sobre validade sustenta avaliar a compreensão dos dados já exibidos, sem presumir ausência do campo ou recorrência entre os dois participantes reais.
 
 A auditoria automatizada anterior analisou 563 elementos textuais e apontou cinco possíveis problemas de contraste. Os apontamentos ainda precisam de confirmação visual, especialmente diante das limitações do cálculo em gradientes. Ver RNF-04 e backlog.
 
@@ -338,6 +327,8 @@ Metas numéricas propostas nesta seção não foram aprovadas separadamente pelo
 
 Proposta de protocolo para tornar a observação reproduzível; depende de validação pelo responsável antes da aplicação. Não cria novos limites obrigatórios de tempo, taxa de conclusão ou SUS e não substitui os critérios funcionais aprovados.
 
+Usar os critérios e cuidados de comparação registrados em [docs/SUS.md, §7](docs/SUS.md#7-validação-de-futuras-melhorias), mantendo a separação entre evidências históricas, procedimentos propostos e aceitação dos requisitos já aprovados.
+
 1. Registrar versão da aplicação, data, dispositivo, navegador, tamanho da tela, forma de interação e perfil de familiaridade tecnológica. Definir tarefas, quantidade/perfil dos participantes e forma de registro antes das sessões; usar contas e dados fictícios, sem envio externo real.
 2. Usar roteiros equivalentes por fluxo: localizar produto/lote e interpretar a faixa de validade (RF-05/07); cadastrar entrada (RF-04); identificar produto, lote, validade e saldo antes de escolher quantidade/motivo e confirmar baixa (RF-09). Avaliar vendas e notificações persistentes somente após as respectivas entregas.
 3. Para RF-09, solicitar que o participante localize a validade, leia a data e explique se o lote está vencido, além de identificar o lote e o saldo antes da confirmação. Registrar acertos, omissões, erros de interpretação, necessidade de rolagem e solicitações de ajuda, sem ensinar previamente a localização do campo.
@@ -411,14 +402,14 @@ Para alterações estruturais, apresentar proposta e testes antes da implementa�
 - **AGENTS.md:** como o agente atua, permissões e restrições.
 - **README.md:** como instalar, executar e entender a implementação atual.
 - **PRD.md:** objetivos, requisitos aprovados, critérios de aceitação, prioridades e decisões pendentes.
-- **Levantamento técnico e avaliações SUS:** evidências para planejamento e revisão.
+- **Levantamento técnico e docs/SUS.md:** evidências para planejamento e revisão; consultar a base SUS em tarefas de interface ou usabilidade.
 
 Ao receber uma tarefa, identificar o RF/RN/RNF aplicável, consultar código e testes, investigar dependências, respeitar AGENTS.md e limitar alterações ao escopo solicitado. Não confundir requisito planejado com autorização para execução imediata. Em divergências entre código e PRD, comunicar a diferença e propor correção, sem alterar unilateralmente o requisito. Atualizar o estado e registrar evidências após validação autorizada.
 
 ## 16. Fontes e rastreabilidade
 
 1. **Relatório de levantamento técnico e funcional — Valida+**, Codex, 25/11/2026 (arquivo compartilhado na conversa). Análise estática: funcionalidades e rotas (§§ 2–3), segurança (§ 4), regras (§ 5), lacunas (§§ 7–9), testes (§ 10), decisões (§ 11). Não verificou em execução o banco ou os testes.
-2. **Relatorio_Avaliacao_SUS_Valida_Mais.docx** e registros das avaliações reais: participantes 1 e 2, SUS 60,0 e 52,5, média 56,25; apenas avaliações reais consideradas. Os documentos originais ainda precisam ser incorporados ao repositório com versão avaliada e proteção de dados pessoais. Resultados preservados da versão 1.0, sem nova verificação independente nesta revisão; não há base suficiente para generalizá-los.
+2. **RELATÓRIO_AVALIAÇÃO_SUS_VALIDA+.docx**, indicado pelo responsável: tabela de respostas e observações das Avaliações 1 e 2. Conferência dos cálculos em 26/11/2026, exclusão do terceiro registro e limitações documentadas em [docs/SUS.md](docs/SUS.md). O original foi consultado em Downloads, preservado e não estava em `docs/`; sua incorporação ao acervo continua pendente. Não houve verificação separada dos formulários individuais ou nova avaliação de usuários.
 3. **Decisões de produto do responsável**, 25/11/2026: D-01 a D-08, registradas na seção 5.3.
 4. **Objetivos e personas do Valida+**, documentação e discussões anteriores do projeto: mercadinhos, simplicidade, acompanhamento de validade e horizonte de 15 dias para alertas.
 5. **AGENTS.md e README.md**, documentação do ambiente; resultados históricos de integração e auditoria de contraste comunicados pelo responsável. Revisão documental de 25/11/2026 preserva as restrições do agente e diferencia confirmação do responsável sobre credenciais de verificação técnica independente; não representa nova execução de testes.

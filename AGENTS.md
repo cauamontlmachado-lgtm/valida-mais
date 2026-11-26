@@ -178,6 +178,9 @@ Utilizar como referências:
 - Skills disponíveis: procedimentos especializados.
 - schema.sql: referência da estrutura do banco.
 - tests/: comportamentos verificados por testes.
+- docs/SUS.md: consultar em tarefas de interface ou
+  usabilidade; distinguir evidências das duas avaliações
+  reais, recomendações e decisões aprovadas no PRD.
 
 Não presumir que documentos antigos representam
 integralmente a implementação atual.
