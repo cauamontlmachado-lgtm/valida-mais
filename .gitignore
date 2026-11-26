@@ -9,6 +9,31 @@ venv/
 **/.env.*
 !**/.env.example
 artifacts/
-valida_mais/valida_mais/_try_db.py
 *.pyc
 .pytest_cache/
+# Dependências JavaScript
+node_modules/
+
+# Relatórios, cobertura e artefatos de testes
+test-results/
+playwright-report/
+coverage/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+
+# Credenciais auxiliares, chaves privadas e cópias de banco
+.pgpass
+.pg_service.conf
+credentials.json
+id_rsa
+id_ed25519
+*.pem
+*.key
+*.p12
+*.pfx
+backups/
+*.dump
+*.backup
+*.sql.gz

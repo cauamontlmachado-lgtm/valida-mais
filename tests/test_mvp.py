@@ -1,7 +1,11 @@
-"""Integração real com PostgreSQL; todas as alterações são revertidas no final.
+"""Integração com o PostgreSQL exclusivo do agente.
 
-As chamadas da aplicação compartilham uma transação externa e usam savepoints.
-Assim, nenhum usuário/produto de teste permanece no banco principal.
+Os testes utilizam o banco valida_estoque_agente.
+As chamadas compartilham uma transação externa
+e utilizam savepoints.
+
+Os registros transacionais são revertidos ao final
+de cada teste. As sequências de IDs podem avançar.
 """
 import hashlib
 import os
@@ -75,6 +79,22 @@ class MVPTest(unittest.TestCase):
         return client.post(f'/api/lotes/{lot}/baixas', json=dict(quantity=quantity, reason=reason,
                            note='Teste transacional', operation_key=key or str(uuid4())),
                            headers={'X-CSRF-Token':self.csrf(client)})
+
+    def test_database_identity(self):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT current_database(), current_user"
+            )
+
+            banco, usuario = cur.fetchone()
+            self.assertEqual(
+                banco,
+                "valida_estoque_agente"
+            )
+            self.assertEqual(
+                usuario,
+                "valida_agente_000777"
+            )
 
     def test_auth_and_csrf(self):
         self.assertEqual(self.client.get('/').status_code,200)
@@ -201,6 +221,30 @@ class MVPTest(unittest.TestCase):
             response = self.client.post('/recuperar-senha',data={'email':'primeiro@example.invalid','csrf_token':self.csrf()})
         self.assertEqual(response.status_code,503)
         self.assertIn('ainda não foi configurado',response.get_data(as_text=True))
+
+    def test_recovery_blocks_smtp_with_complete_configuration(self):
+        data = self.register()
+        configuration = {
+            'SMTP_HOST': 'smtp.example.invalid',
+            'SMTP_PORT': '587',
+            'SMTP_USER': 'remetente@example.invalid',
+            'SMTP_PASSWORD': 'senha-ficticia-sem-acesso',
+            'SMTP_STARTTLS': '1',
+            'MAIL_FROM': 'remetente@example.invalid',
+            'APP_BASE_URL': 'http://127.0.0.1:5001',
+        }
+        with patch.dict(os.environ, configuration), \
+                patch.object(web.smtplib, 'SMTP') as smtp, \
+                patch.object(web.smtplib, 'SMTP_SSL') as smtp_ssl, \
+                patch.object(web, 'send_reset', wraps=web.send_reset) as send_reset:
+            response = self.client.post('/recuperar-senha', data={
+                'email': data['email'], 'csrf_token': self.csrf(),
+            })
+        send_reset.assert_called_once()
+        smtp.assert_not_called()
+        smtp_ssl.assert_not_called()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn('temporariamente indisponível', response.get_data(as_text=True))
 
     def test_reset_link_works_once(self):
         data = self.register()

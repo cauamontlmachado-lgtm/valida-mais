@@ -13,7 +13,7 @@ from uuid import UUID
 import psycopg2
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
-from db import get_cursor
+from db import get_cursor, get_connection
 ROOT = Path(__file__).resolve().parent
 LOCAL_TZ = ZoneInfo('America/Sao_Paulo')
 
@@ -187,7 +187,8 @@ def cadastro_estabelecimento():
 
 
 def send_reset(email, token):
-    base = os.getenv('APP_BASE_URL', 'http://127.0.0.1:5000').rstrip('/')
+    raise smtplib.SMTPException("Envio real desativado no ambiente do agente.")
+    base = os.getenv('APP_BASE_URL', 'http://127.0.0.1:5001').rstrip('/')
     msg = EmailMessage()
     msg['Subject'] = 'Valida+ — Redefinição de senha'
     msg['From'] = os.getenv('MAIL_FROM', os.getenv('SMTP_USER', ''))
@@ -571,11 +572,34 @@ def excluir_lote(lote_id):
     ), 200
 
 
+
 @app.get('/api/db-check')
 @login_required
 def db_check():
     with get_cursor() as cur:
-        cur.execute('SELECT current_database() AS banco')
-        return jsonify(ok=True, banco=cur.fetchone()['banco'])
+        cur.execute("""
+            SELECT
+                current_database() AS banco,
+                current_user AS usuario
+        """)
+
+        resultado = cur.fetchone()
+
+        return jsonify(
+            ok=True,
+            banco=resultado['banco'],
+            usuario=resultado['usuario']
+        )
+
+
 if __name__ == '__main__':
-    app.run(host='127.0.0.1', port=int(os.getenv('PORT','5000')), debug=False)
+    conn = get_connection()
+    conn.close()
+
+    print("Ambiente exclusivo do agente validado.")
+
+    app.run(
+        host='127.0.0.1',
+        port=int(os.getenv('PORT', '5001')),
+        debug=False
+    )
