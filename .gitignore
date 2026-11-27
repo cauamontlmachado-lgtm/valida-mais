@@ -37,3 +37,4 @@ backups/
 *.dump
 *.backup
 *.sql.gz
+/public/static/

@@ -1,5 +1,7 @@
 
 import os
+import re
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -9,7 +11,8 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent
 
-load_dotenv(ROOT / ".env")
+if not (sys.platform == 'linux' and os.getenv('VERCEL') == '1'):
+    load_dotenv(ROOT / ".env")
 
 ALLOWED_DB = "valida_estoque_agente"
 ALLOWED_USER = "valida_agente_000777"
@@ -21,7 +24,56 @@ class DatabaseAccessError(RuntimeError):
     pass
 
 
+_preview_settings = None
+
+
+def enable_academic_preview():
+    """Habilita o adaptador Neon apenas pela entrada WSGI do Preview acadêmico."""
+    global _preview_settings
+    if (sys.platform != 'linux' or os.getenv('VERCEL') != '1'
+            or os.getenv('VERCEL_ENV') != 'preview'
+            or os.getenv('VALIDA_ACADEMIC_PREVIEW') != '1'):
+        raise DatabaseAccessError('Perfil de banco acadêmico indisponível.')
+
+    host = os.getenv('DEMO_DB_HOST', '')
+    password = os.getenv('DEMO_DB_PASSWORD')
+    if not re.fullmatch(r'ep-[a-z0-9-]+-pooler\.[a-z0-9.-]+\.neon\.tech', host) or not password:
+        raise DatabaseAccessError('Configure o endpoint pooled e a senha operacional do Neon.')
+    if psycopg2.extensions.libpq_version() < 170000:
+        raise DatabaseAccessError('O Preview acadêmico requer libpq 17 ou superior.')
+    _preview_settings = dict(
+        host=host,
+        port=5432,
+        dbname='valida_demo_preview',
+        user='valida_demo_app',
+        password=password,
+        connect_timeout=5,
+        sslmode='verify-full',
+        sslrootcert='system',
+        channel_binding='require',
+    )
+
+
+def _connect_academic_preview(settings):
+    conn = None
+    try:
+        conn = psycopg2.connect(**settings)
+        with conn.cursor() as cur:
+            cur.execute('SELECT current_database(), current_user')
+            if cur.fetchone() != (settings['dbname'], settings['user']):
+                raise DatabaseAccessError('Identidade do banco acadêmico não autorizada.')
+            # A configuração vale apenas para a transação da requisição no pool.
+            cur.execute("SET LOCAL TIME ZONE 'America/Sao_Paulo'")
+        return conn
+    except (psycopg2.Error, DatabaseAccessError):
+        if conn is not None:
+            conn.close()
+        raise psycopg2.OperationalError('Banco acadêmico indisponível.') from None
+
+
 def get_connection():
+    if _preview_settings is not None:
+        return _connect_academic_preview(_preview_settings)
     db_host = os.getenv("DB_HOST")
     db_port = os.getenv("DB_PORT")
     db_name = os.getenv("DB_NAME")

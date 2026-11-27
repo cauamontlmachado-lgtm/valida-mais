@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'valida_mais' / 'valida_mais'))
 import app as web
+from precos import ErroComercial
 from flask import Flask, g, jsonify, render_template, request, session
 from werkzeug.serving import make_server
 
@@ -27,7 +28,7 @@ def products():
 @preview.get('/api/catalogo')
 def catalog():
     return jsonify([dict(id=1, name=lot['name'], barcode=lot['barcode'],
-                         category=lot['category'], active=True)])
+                         category=lot['category'], active=True, preco_base='10.00', preco_promocional='8.00')])
 
 @preview.get('/')
 @preview.get('/<path:path>')
@@ -37,7 +38,7 @@ def page(path=''):
         path = 'produtos'
     pages = {'':'sobre_nos.html','login':'login.html','cadastro':'cadastro_estabelecimento.html',
              'recuperar-senha':'recuperar_senha.html','redefinir-senha':'redefinir_senha.html',
-             'painel':'index_1.html','produtos':'produtos.html',
+             'painel':'index_1.html','produtos':'produtos.html','promocoes':'promocoes.html',
              'lote/1':'detalhes_lote.html','baixa/1':'confirmacao_baixa.html'}
     template = pages.get(path)
     if template is None and not legacy_expiry:
@@ -56,10 +57,21 @@ def page(path=''):
                            lot='LOTE' * 30)
     with web.app.test_request_context(request.full_path):
         g.user = None if path in ('','login','cadastro','recuperar-senha','redefinir-senha') else dict(
-            id=1, estabelecimento_id=1, nome='Verificação', estabelecimento='Ambiente de teste')
+            id=1, estabelecimento_id=1, nome='Verificação', estabelecimento='Ambiente de teste',
+            perfil_comercial='funcionario' if request.args.get('perfil') == 'funcionario' else 'responsavel')
         session['_csrf'] = 'preview-only'
         if legacy_expiry:
             return web.validade()
+        if path == 'promocoes':
+            produto = dict(id=1, nome=lot['name'], categoria=lot['category'],
+                           codigo_barras=lot['barcode'], preco_base=Decimal('10.00'))
+            selecionado = produto if request.args.get('produto') == '1' else None
+            desconto = dict(id=1, tipo='fixo', valor=Decimal('2.00'), inicio_em=now,
+                            fim_em=now+timedelta(days=1), encerrado_em=None, situacao='Ativo')
+            erro = ErroComercial('Informe um valor válido.', 'valor') if request.args.get('cenario') == 'erro' else None
+            return render_template(template, catalogo=[produto], produto=selecionado,
+                                   descontos=[desconto], fuso=web.LOCAL_TZ, erro=erro,
+                                   formulario='desconto' if erro else None, dados={'valor': 'abc'})
         if path not in ('painel', 'produtos'):
             web.flash('Operação concluída.', 'sucesso')
             web.flash('Confira os dados informados.', 'erro')

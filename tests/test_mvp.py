@@ -228,6 +228,100 @@ class MVPTest(unittest.TestCase):
         data['lot'] = 'INATIVO'
         self.assertEqual(self.client.post(target, json=data, headers={'X-CSRF-Token': self.csrf()}).status_code, 404)
 
+    def test_preco_base_permissoes_csrf_e_isolamento(self):
+        self.register()
+        lote_id = self.create_lot().get_json()['id']
+        cadastro = self.client.get('/api/catalogo').get_json()[0]
+        produto_id = cadastro['id']
+        self.assertIsNone(cadastro['preco_base'])
+        preco = f'/promocoes/{produto_id}/preco'
+
+        self.assertEqual(self.client.post(preco, data={'preco_base': '10'}).status_code, 400)
+        token = self.csrf()
+        for invalido in ('0', '-1', 'NaN', '1.002', '10000000000'):
+            with self.subTest(invalido=invalido):
+                response = self.client.post(preco, data={'preco_base': invalido, 'csrf_token': token})
+                self.assertEqual(response.status_code, 400)
+        self.assertIsNone(self.client.get('/api/catalogo').get_json()[0]['preco_base'])
+        response = self.client.post(preco, data={'preco_base': '10,50', 'csrf_token': token})
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self.client.get('/api/catalogo').get_json()[0]['preco_base'], '10.50')
+        self.assertEqual(self.client.get('/promocoes').status_code, 200)
+
+        outro = web.app.test_client()
+        self.register(outro, other=True)
+        self.assertEqual(outro.post(preco, data={'preco_base': '99', 'csrf_token': self.csrf(outro)}).status_code, 404)
+        self.assertEqual(outro.get(f'/promocoes?produto={produto_id}').status_code, 404)
+        self.assertEqual(outro.get('/api/catalogo').get_json(), [])
+
+        for perfil in ('funcionario', None):
+            with self.subTest(perfil=perfil), self.conn.cursor() as cur:
+                cur.execute("UPDATE usuarios SET perfil_comercial=%s WHERE email='primeiro@example.invalid'", (perfil,))
+                self.assertEqual(self.client.get('/promocoes').status_code, 403)
+                self.assertEqual(self.client.post(preco, data={'preco_base': '20', 'csrf_token': token}).status_code, 403)
+                self.assertEqual(self.client.post(f'/promocoes/{produto_id}/descontos', data={'csrf_token': token}).status_code, 403)
+                self.assertEqual(self.client.post(f'/promocoes/{produto_id}/descontos/1/encerrar', data={'csrf_token': token}).status_code, 403)
+                self.assertEqual(self.client.get('/api/catalogo').get_json()[0]['preco_base'], '10.50')
+                for metodo in ('PUT', 'DELETE'):
+                    self.assertEqual(self.client.open(f'/api/lotes/{lote_id}', method=metodo,
+                                                     headers={'X-CSRF-Token': token}).status_code, 403)
+
+    def test_descontos_vigencia_sobreposicao_e_historico(self):
+        self.register()
+        self.create_lot()
+        produto_id = self.client.get('/api/catalogo').get_json()[0]['id']
+        url = f'/promocoes/{produto_id}'
+        token = self.csrf()
+        agora = datetime(2026, 11, 27, 10, tzinfo=web.LOCAL_TZ)
+
+        def preco(valor):
+            return self.client.post(url + '/preco', data=dict(csrf_token=token, preco_base=valor))
+
+        def desconto(tipo, valor, inicio, fim):
+            return self.client.post(url + '/descontos', data=dict(csrf_token=token, tipo=tipo,
+                                    valor=valor, inicio=inicio, fim=fim))
+
+        with patch.object(web, 'agora_comercial', return_value=agora) as relogio:
+            self.assertEqual(preco('10').status_code, 303)
+            self.assertEqual(desconto('percentual', '100', '', '2026-11-27T11:00').status_code, 400)
+            self.assertEqual(desconto('fixo', '10', '', '2026-11-27T11:00').status_code, 400)
+            self.assertEqual(desconto('fixo', '1', '', '').status_code, 400)
+            self.assertEqual(desconto('fixo', '3', '2026-11-27T11:00', '2026-11-27T12:00').status_code, 303)
+            self.assertEqual(desconto('percentual', '50', '2026-11-27T11:30', '2026-11-27T12:30').status_code, 409)
+            self.assertEqual(preco('3').status_code, 409)
+            self.assertEqual(desconto('percentual', '50', '2026-11-27T12:00', '2026-11-27T13:00').status_code, 303)
+            self.assertIn('Programado', self.client.get(f'/promocoes?produto={produto_id}').text)
+            self.assertIsNone(self.client.get('/api/catalogo').get_json()[0]['preco_promocional'])
+
+            relogio.return_value = agora + timedelta(hours=1)
+            self.assertEqual(self.client.get('/api/catalogo').get_json()[0]['preco_promocional'], '7.00')
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT id FROM descontos_produto WHERE produto_id=%s AND tipo='fixo'", (produto_id,))
+                desconto_id = cur.fetchone()[0]
+            encerrar = url + f'/descontos/{desconto_id}/encerrar'
+            self.assertEqual(self.client.post(encerrar, data=dict(csrf_token=token)).status_code, 303)
+            self.assertIn('Encerrado antecipadamente', self.client.get(f'/promocoes?produto={produto_id}').text)
+            self.assertEqual(self.client.post(encerrar, data=dict(csrf_token=token)).status_code, 409)
+            self.assertEqual(desconto('fixo', '1', '', '2026-11-27T12:00').status_code, 303)
+            self.assertEqual(self.client.get('/api/catalogo').get_json()[0]['preco_promocional'], '9.00')
+
+            relogio.return_value = agora + timedelta(hours=2)
+            self.assertEqual(self.client.get('/api/catalogo').get_json()[0]['preco_promocional'], '5.00')
+            self.assertIn('Expirado', self.client.get(f'/promocoes?produto={produto_id}').text)
+            self.assertEqual(desconto('fixo', '2', '2026-11-27T14:00', '2026-11-27T15:00').status_code, 303)
+            with self.conn.cursor() as cur:
+                cur.execute('SELECT MAX(id) FROM descontos_produto WHERE produto_id=%s', (produto_id,))
+                programado_id = cur.fetchone()[0]
+            self.assertEqual(self.client.post(url + f'/descontos/{programado_id}/encerrar',
+                                             data=dict(csrf_token=token)).status_code, 303)
+            self.assertIn('Cancelado', self.client.get(f'/promocoes?produto={produto_id}').text)
+            self.assertEqual(desconto('fixo', '2', '2026-11-27T14:00', '2026-11-27T15:00').status_code, 303)
+            with self.conn.cursor() as cur:
+                cur.execute('SELECT fim_em, encerrado_em FROM descontos_produto WHERE id=%s', (desconto_id,))
+                fim_original, encerramento = cur.fetchone()
+                self.assertEqual(fim_original, agora + timedelta(hours=2))
+                self.assertEqual(encerramento, agora + timedelta(hours=1))
+
     def test_successful_baixa_feedback_and_repeated_confirmation(self):
         self.register()
         lot = self.create_lot().json['id']

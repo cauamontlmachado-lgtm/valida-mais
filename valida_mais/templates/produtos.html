@@ -19,6 +19,9 @@
         <nav class="nav">
           <a class="nav-link" href="/painel"><span>▦</span> Visão geral</a
           ><a class="nav-link active" href="/produtos"><span>▤</span> Inventário</a>
+          {% if current_user.perfil_comercial == 'responsavel' %}
+            <a class="nav-link" href="{{ url_for('promocoes') }}">Promoções</a>
+          {% endif %}
         </nav>
         <div class="sidebar-bottom">
           <div class="store-avatar">+</div>

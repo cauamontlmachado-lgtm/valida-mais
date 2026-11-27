@@ -1,0 +1,154 @@
+{% macro money(value) -%}
+  R$ {{ ('%.2f'|format(value)).replace('.', ',') }}
+{%- endmacro %}
+{% macro invalid(name) -%}
+  {% if erro and erro.campo == name %}aria-invalid="true" aria-describedby="promocao-erro" autofocus{% endif %}
+{%- endmacro %}
+{% macro horario(value) -%}
+  <time datetime="{{ value.isoformat() }}">{{ value.astimezone(fuso).strftime('%d/%m/%Y às %H:%M') }}</time>
+{%- endmacro %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Valida+ | Promoções</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}">
+</head>
+<body data-page="promocoes">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="{{ url_for('index') }}">
+        <span class="brand-mark">V+</span>
+        <span>valida<span class="brand-plus">+</span><small>GESTÃO DE VALIDADE</small></span>
+      </a>
+      <div class="nav-label">MENU PRINCIPAL</div>
+      <nav class="nav" aria-label="Menu principal">
+        <a class="nav-link" href="{{ url_for('index') }}"><span aria-hidden="true">▦</span> Visão geral</a>
+        <a class="nav-link" href="{{ url_for('produtos') }}"><span aria-hidden="true">▤</span> Inventário</a>
+        <a class="nav-link active" href="{{ url_for('promocoes') }}" aria-current="page">Promoções</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="store-avatar" aria-hidden="true">+</div>
+        <div><strong>{{ current_user.estabelecimento }}</strong><small>{{ current_user.nome }}</small></div>
+      </div>
+    </aside>
+
+    <main class="main-content promotions">
+      <header class="topbar">
+        <div>
+          <h1>Promoções</h1>
+          <p class="page-subtitle">Defina o preço unitário e os descontos de cada produto.</p>
+        </div>
+      </header>
+
+      {% for category, message in get_flashed_messages(with_categories=true) %}
+        <p class="flash-message {{ category }}" role="status">{{ message }}</p>
+      {% endfor %}
+      <section class="panel promotion-panel" aria-labelledby="produto-titulo">
+        <h2 id="produto-titulo">Escolher produto</h2>
+        {% if catalogo %}
+          <form class="form-grid promotion-form" action="{{ url_for('promocoes') }}" method="get">
+            <label for="produto">Produto
+              <select name="produto" id="produto" required>
+                <option value="">Selecione um produto</option>
+                {% for item in catalogo %}
+                  <option value="{{ item.id }}"{% if produto and produto.id == item.id %} selected{% endif %}>
+                    {{ item.nome }} · {{ item.categoria }}{% if item.codigo_barras %} · {{ item.codigo_barras }}{% endif %} · nº {{ item.id }}
+                  </option>
+                {% endfor %}
+              </select>
+            </label>
+            <button class="btn btn-primary" type="submit">Abrir produto</button>
+          </form>
+        {% else %}
+          <p>Nenhum produto cadastrado. <a href="{{ url_for('produtos') }}">Abrir inventário</a></p>
+        {% endif %}
+      </section>
+
+      {% if produto %}
+        <h2 class="promotion-product">{{ produto.nome }}</h2>
+        {% if erro %}
+          <p id="promocao-erro" class="form-error" role="alert"{% if not erro.campo %} tabindex="-1" autofocus{% endif %}>{{ erro }}</p>
+        {% endif %}
+        <div class="promotion-settings">
+          <section class="panel promotion-panel" aria-labelledby="preco-titulo">
+            <h3 id="preco-titulo">Preço-base</h3>
+            <form class="form-grid promotion-form" method="post" action="{{ url_for('salvar_preco', produto_id=produto.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <label for="preco_base">Preço por unidade (R$)
+                <input id="preco_base" name="preco_base" inputmode="decimal" maxlength="13" required
+                       value="{{ dados.get('preco_base', '') if formulario == 'preco' else (produto.preco_base if produto.preco_base is not none else '') }}" {{ invalid('preco_base') }}>
+              </label>
+              <button class="btn btn-primary" type="submit">Salvar preço</button>
+            </form>
+          </section>
+
+          <section class="panel promotion-panel" aria-labelledby="desconto-titulo">
+            <h3 id="desconto-titulo">Novo desconto</h3>
+            {% if produto.preco_base is none %}
+              <p>Salve o preço-base para cadastrar um desconto.</p>
+            {% else %}
+              {% set entrada = dados if formulario == 'desconto' else {} %}
+              <form class="form-grid promotion-form" method="post" action="{{ url_for('aplicar_desconto', produto_id=produto.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="tipo">Tipo de desconto
+                  <select name="tipo" id="tipo" required {{ invalid('tipo') }}>
+                    <option value="">Selecione o tipo</option>
+                    <option value="fixo"{% if entrada.get('tipo') == 'fixo' %} selected{% endif %}>Valor fixo por unidade (R$)</option>
+                    <option value="percentual"{% if entrada.get('tipo') == 'percentual' %} selected{% endif %}>Percentual (%)</option>
+                  </select>
+                </label>
+                <label for="valor">Valor do desconto
+                  <input id="valor" name="valor" inputmode="decimal" maxlength="13" value="{{ entrada.get('valor', '') }}" required {{ invalid('valor') }}>
+                </label>
+                <label for="inicio">Início (opcional)
+                  <input id="inicio" name="inicio" type="datetime-local" value="{{ entrada.get('inicio', '') }}" {{ invalid('inicio') }}>
+                  <span class="field-help">Deixe vazio para iniciar agora.</span>
+                </label>
+                <label for="fim">Término
+                  <input id="fim" name="fim" type="datetime-local" value="{{ entrada.get('fim', '') }}" required {{ invalid('fim') }}>
+                  <span class="field-help">As datas e horas seguem o horário de São Paulo.</span>
+                </label>
+                <button class="btn btn-primary" type="submit">Cadastrar desconto</button>
+              </form>
+            {% endif %}
+          </section>
+        </div>
+
+        <section class="panel promotion-panel" aria-labelledby="historico-titulo">
+          <h3 id="historico-titulo">Descontos cadastrados</h3>
+          {% if descontos %}
+            <ul class="promotion-history">
+              {% for desconto in descontos %}
+                <li>
+                  <h4>{% if desconto.tipo == 'fixo' %}{{ money(desconto.valor) }} por unidade{% else %}{{ ('%.2f'|format(desconto.valor)).replace('.', ',') }}%{% endif %} · {{ desconto.situacao }}</h4>
+                  <p>Período cadastrado: {{ horario(desconto.inicio_em) }} a {{ horario(desconto.fim_em) }}</p>
+                  {% if desconto.encerrado_em %}<p>Encerrado em {{ horario(desconto.encerrado_em) }}</p>{% endif %}
+                  {% if desconto.situacao in ['Programado', 'Ativo'] %}
+                    <details class="promotion-confirm">
+                      <summary>{{ 'Cancelar programação' if desconto.situacao == 'Programado' else 'Encerrar desconto' }}</summary>
+                      <form method="post" action="{{ url_for('fechar_desconto', produto_id=produto.id, desconto_id=desconto.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <p>O histórico da promoção será preservado.</p>
+                        <button class="btn btn-outline" type="submit">Confirmar {{ 'cancelamento' if desconto.situacao == 'Programado' else 'encerramento' }}</button>
+                      </form>
+                    </details>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p>Nenhum desconto cadastrado para este produto.</p>
+          {% endif %}
+        </section>
+      {% endif %}
+
+      <form class="logout-form" action="{{ url_for('sair') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-outline" type="submit">Sair da conta</button>
+      </form>
+    </main>
+  </div>
+</body>
+</html>

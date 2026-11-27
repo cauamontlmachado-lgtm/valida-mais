@@ -5,15 +5,25 @@ const dateBR = (s) => new Date(s + "T12:00:00").toLocaleDateString("pt-BR");
 const daysUntil = (s) => Math.round((Date.parse(s + 'T00:00:00Z') - Date.parse(todayISO + 'T00:00:00Z')) / 86400000);
 let registeredItems = [];
 let registeredProducts = [];
+let pricesByProduct = new Map();
+function inventoryPrice(productId) {
+  const product = pricesByProduct.get(String(productId));
+  if (product?.preco_base == null) return '<small class="inventory-price">Sem preço cadastrado</small>';
+  const base = money(product.preco_base);
+  if (product.preco_promocional == null) return '<small class="inventory-price">Preço por unidade: ' + base + '</small>';
+  return '<small class="inventory-price">Preço-base: ' + base +
+    '<br><strong>Promoção por unidade: ' + money(product.preco_promocional) + '</strong></small>';
+}
 async function loadStock() {
   const [lots, products] = await Promise.all([api('/api/produtos'), api('/api/catalogo')]);
   registeredItems = lots;
   registeredProducts = products;
+  pricesByProduct = new Map(products.map(product => [String(product.id), product]));
 }
 function productWithoutLotsRow(product) {
   const name = escapeHTML(product.name);
   return `<tr data-product-without-lots="${product.id}">
-    <td data-label="Produto / lote"><strong>${name}</strong><small class="product-sub">Sem lotes</small></td>
+    <td data-label="Produto / lote"><strong>${name}</strong><small class="product-sub">Sem lotes</small>${inventoryPrice(product.id)}</td>
     <td data-label="Categoria">${escapeHTML(product.category)}</td>
     <td data-label="Validade">Não se aplica</td>
     <td data-label="Saldo">0 un.</td>
@@ -87,7 +97,7 @@ function itemRow(item, mode = 'products') {
     <td data-label="Status">${tag}</td>
     <td data-label="Ação">${discard}</td></tr>`;
   return `<tr>
-    <td data-label="Produto / lote">${detail}</td>
+    <td data-label="Produto / lote">${detail}${inventoryPrice(item.product_id)}</td>
     <td data-label="Categoria">${escapeHTML(item.category)}</td>
     <td data-label="Validade">${expiry}</td>
     <td data-label="Saldo">${item.quantity} un.</td>

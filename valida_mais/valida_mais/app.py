@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 import psycopg2
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+import precos
 from db import get_cursor, get_connection
 ROOT = Path(__file__).resolve().parent
 LOCAL_TZ = ZoneInfo('America/Sao_Paulo')
@@ -53,7 +54,11 @@ def security():
             abort(400, description='Sua sessão expirou. Atualize a página e tente novamente.')
     if session.get('usuario_id'):
         with get_cursor() as cur:
-            cur.execute('SELECT u.id, u.estabelecimento_id, u.nome, e.nome AS estabelecimento FROM usuarios u JOIN estabelecimentos e ON e.id=u.estabelecimento_id WHERE u.id=%s AND u.ativo', (session['usuario_id'],))
+            cur.execute('''
+                SELECT u.id, u.estabelecimento_id, u.nome, u.perfil_comercial, e.nome AS estabelecimento
+                FROM usuarios u JOIN estabelecimentos e ON e.id=u.estabelecimento_id
+                WHERE u.id=%s AND u.ativo
+            ''', (session['usuario_id'],))
             g.user = cur.fetchone()
         if not g.user:
             session.clear()
@@ -81,6 +86,19 @@ def login_required(view):
             if request.path.startswith('/api/'):
                 return jsonify(erro='Faça login para continuar.'), 401
             return redirect(url_for('login'))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def responsavel_required(view):
+    @login_required
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user.get('perfil_comercial') != 'responsavel':
+            mensagem = 'Esta operação é reservada ao responsável pelo estabelecimento.'
+            if request.path.startswith('/api/'):
+                return jsonify(erro=mensagem), 403
+            return render_template('erro.html', message=mensagem), 403
         return view(*args, **kwargs)
     return wrapped
 
@@ -199,7 +217,10 @@ def cadastro_estabelecimento():
             with get_cursor(commit=True) as cur:
                 cur.execute('INSERT INTO estabelecimentos (nome,documento,telefone,endereco,cidade,estado) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id', values)
                 establishment = cur.fetchone()['id']
-                cur.execute('INSERT INTO usuarios (estabelecimento_id,nome,email,senha_hash) VALUES (%s,%s,%s,%s) RETURNING id', (establishment,owner,email,generate_password_hash(password)))
+                cur.execute('''
+                    INSERT INTO usuarios (estabelecimento_id, nome, email, senha_hash, perfil_comercial)
+                    VALUES (%s, %s, %s, %s, 'responsavel') RETURNING id
+                ''', (establishment, owner, email, generate_password_hash(password)))
                 user_id = cur.fetchone()['id']
             session.clear()
             session['usuario_id'] = user_id
@@ -359,15 +380,101 @@ def confirmacao_baixa(lote_id):
                            inventory_return=inventory_return())
 
 
+def agora_comercial():
+    return datetime.now(LOCAL_TZ)
+
+
+def render_promocoes(produto_id=None, erro=None, dados=None, formulario=None):
+    agora = agora_comercial()
+    with get_cursor() as cur:
+        cur.execute('''
+            SELECT id, nome, codigo_barras, categoria, preco_base
+            FROM produtos WHERE estabelecimento_id=%s ORDER BY nome, id
+        ''', (g.user['estabelecimento_id'],))
+        catalogo = cur.fetchall()
+        produto = next((item for item in catalogo if item['id'] == produto_id), None)
+        if produto is None and produto_id is not None:
+            abort(404, description='Produto não encontrado.')
+        descontos = []
+        if produto is not None:
+            cur.execute('''
+                SELECT id, tipo, valor, inicio_em, fim_em, encerrado_em
+                FROM descontos_produto
+                WHERE produto_id=%s ORDER BY inicio_em DESC, id DESC
+            ''', (produto['id'],))
+            for desconto in cur.fetchall():
+                situacao = precos.situacao_desconto(desconto, agora)
+                descontos.append(dict(desconto, situacao=situacao))
+    return render_template('promocoes.html', catalogo=catalogo, produto=produto,
+                           descontos=descontos, erro=erro, dados=dados or {},
+                           formulario=formulario, fuso=LOCAL_TZ)
+
+
+@app.get('/promocoes')
+@responsavel_required
+def promocoes():
+    produto_id = request.args.get('produto', type=int)
+    return render_promocoes(produto_id)
+
+
+def alterar_promocao(produto_id, formulario, operacao):
+    dados = request.form
+    try:
+        with get_cursor(commit=True) as cur:
+            produto = precos.bloquear_produto(cur, produto_id, g.user['estabelecimento_id'])
+            mensagem = operacao(cur, produto, dados, agora_comercial(), g.user['id'])
+    except precos.ErroComercial as erro:
+        if erro.status == 404:
+            abort(404, description=str(erro))
+        return render_promocoes(produto_id, erro, dados, formulario), erro.status
+    flash(mensagem, 'sucesso')
+    return redirect(url_for('promocoes', produto=produto_id), code=303)
+
+
+@app.post('/promocoes/<int:produto_id>/preco')
+@responsavel_required
+def salvar_preco(produto_id):
+    return alterar_promocao(produto_id, 'preco', precos.alterar_preco)
+
+
+@app.post('/promocoes/<int:produto_id>/descontos')
+@responsavel_required
+def aplicar_desconto(produto_id):
+    return alterar_promocao(produto_id, 'desconto', precos.criar_desconto)
+
+
+@app.post('/promocoes/<int:produto_id>/descontos/<int:desconto_id>/encerrar')
+@responsavel_required
+def fechar_desconto(produto_id, desconto_id):
+    def encerrar(cur, produto, dados, agora, usuario_id):
+        return precos.encerrar_desconto(cur, produto, desconto_id, agora, usuario_id)
+    return alterar_promocao(produto_id, 'encerrar', encerrar)
+
+
 @app.get('/api/catalogo')
 @login_required
 def api_catalogo():
+    agora = agora_comercial()
     with get_cursor() as cur:
-        cur.execute('''SELECT id, nome AS name, codigo_barras AS barcode,
-                             categoria AS category, ativo AS active
-                      FROM produtos WHERE estabelecimento_id = %s
-                      ORDER BY nome, id''', (g.user['estabelecimento_id'],))
-        return jsonify(cur.fetchall())
+        cur.execute('''
+            SELECT p.id, p.nome AS name, p.categoria AS category, p.codigo_barras AS barcode,
+                   p.ativo AS active, p.preco_base, d.tipo, d.valor
+            FROM produtos p
+            LEFT JOIN LATERAL (
+                SELECT tipo, valor FROM descontos_produto
+                WHERE produto_id=p.id AND encerrado_em IS NULL
+                  AND inicio_em <= %s AND fim_em > %s
+                ORDER BY inicio_em DESC, id DESC LIMIT 1
+            ) d ON p.preco_base IS NOT NULL
+            WHERE p.estabelecimento_id=%s ORDER BY p.nome, p.id
+        ''', (agora, agora, g.user['estabelecimento_id']))
+        catalogo = cur.fetchall()
+    for produto in catalogo:
+        tipo, valor = produto.pop('tipo'), produto.pop('valor')
+        produto['preco_promocional'] = (
+            precos.preco_promocional(produto['preco_base'], tipo, valor) if tipo is not None else None
+        )
+    return jsonify(catalogo)
 
 
 @app.route('/api/produtos', methods=['GET','POST'])
@@ -575,7 +682,7 @@ def api_baixar_lote(lote_id):
 
 
 @app.put('/api/lotes/<int:lote_id>')
-@login_required
+@responsavel_required
 def atualizar_lote(lote_id):
     dados = request.get_json(silent=True)
     if not isinstance(dados, dict):
@@ -610,7 +717,7 @@ def atualizar_lote(lote_id):
 
 
 @app.delete('/api/lotes/<int:lote_id>')
-@login_required
+@responsavel_required
 def excluir_lote(lote_id):
     with get_cursor(commit=True) as cur:
         cur.execute("""

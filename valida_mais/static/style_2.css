@@ -1767,3 +1767,50 @@ body[data-page="produtos"] .inventory-table .lot-action { width: auto; }
 @media (prefers-reduced-motion: reduce) {
   .operational-banner .btn, .operational-table .btn { transition: none; }
 }
+
+
+/* Preços e promoções */
+.inventory-price {
+  display: block;
+  margin-top: 5px;
+  color: #403f55;
+  font-size: .8125rem;
+  line-height: 1.45;
+}
+.inventory-price strong { color: #203d35; }
+
+.promotion-panel {
+  min-width: 0;
+  margin-block: 16px;
+}
+.promotion-panel :is(h2, h3, h4) { margin: 0 0 10px; }
+.promotion-product { margin: 24px 0 0; overflow-wrap: anywhere; }
+.promotion-form {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 32rem;
+}
+.promotion-form :is(input, select) { min-width: 0; width: 100%; }
+.promotion-form .btn { justify-self: start; }
+.promotion-form :is(input, select, button):focus-visible,
+.promotion-confirm summary:focus-visible { outline: 3px solid #4034a8; outline-offset: 3px; }
+.promotion-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.promotion-history { list-style: none; padding: 0; margin: 0; }
+.promotion-history li + li { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.promotion-history p { margin: 5px 0; }
+.promotion-confirm summary {
+  width: fit-content;
+  min-height: 24px;
+  margin-top: 8px;
+  color: #4034a8;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.promotion-confirm form { margin-top: 8px; }
+
+@media (max-width: 760px) {
+  .promotion-settings { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
