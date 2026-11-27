@@ -150,13 +150,13 @@ O `schema.sql` é referência documental da estrutura; confirme as restrições 
 ## 6. Operação e funcionalidades existentes
 
 1. Na página inicial, crie uma conta com dados fictícios ou utilize uma conta de teste existente.
-2. Em Produtos e lotes, cadastre a mercadoria e seu primeiro lote.
+2. No Inventário, cadastre a mercadoria e seu primeiro lote.
 3. Para uma nova entrega de produto existente, utilize o botão **+ Lote** no inventário e informe número do lote, quantidade, validade e custo.
-4. Consulte o painel, as buscas, os filtros por categoria e a central de validades.
+4. Consulte a Visão geral e o Inventário, com busca e filtros combinados de categoria, validade e saldo.
 5. Abra os detalhes de um lote e consulte sua validade, saldo e histórico.
 6. Selecione Registrar baixa, informe quantidade, motivo e observação, e confirme.
 
-A interface apresenta a validade na confirmação de baixa. A facilidade de localizar e compreender essa informação ainda deve ser investigada com base no relato de usabilidade.
+A confirmação de baixa apresenta o produto em destaque e separa número do lote, data de validade, situação do vencimento e saldo com rótulos explícitos. A quantidade digitada atualiza o resumo da retirada e o valor antes do botão Confirmar baixa. A tela orienta sobre os limites e o motivo de vencimento, informa saldo zero e mantém erros da operação visíveis. Preserva as faixas de validade e a data de referência de São Paulo. A eficácia dessa apresentação com usuários ainda depende de nova avaliação; não foi medido ganho de SUS.
 
 Os motivos atuais de baixa são vencimento, avaria, perda e outro. A quantidade não pode exceder o saldo e o motivo vencimento é aceito somente após a data de validade. A baixa atualiza o saldo e registra o histórico em uma transação. Lotes zerados permanecem disponíveis para consulta.
 
@@ -183,9 +183,15 @@ Os indicadores utilizam o saldo e a validade dos lotes e a referência de data d
 
 Os indicadores visuais de vencimento e o valor em risco consideram lotes com saldo positivo. O valor em risco soma saldo × custo dos lotes que vencem entre hoje e quinze dias, excluindo os já vencidos. Esses indicadores são calculados para as telas; não equivalem a notificações persistentes, com eventos, destinatários e controle de entregas, ainda não implementadas (PRD, RF-10).
 
-Há uma inconsistência conhecida: o indicador denominado “Produtos vencidos” contabiliza lotes, não produtos distintos.
+O indicador “Lotes vencidos” mantém a contagem de lotes com saldo positivo. Em 27/11/2026, “Produtos cadastrados” passou a contar o catálogo completo do estabelecimento, incluindo produtos sem lotes e produtos com lotes zerados, uma vez por ID. As fórmulas de vencimento e valor em risco foram preservadas.
 
-O cadastro atualmente aceita datas de validade passadas. A proibição de novas entradas vencidas foi aprovada no PRD, mas ainda não foi implementada. Lotes que vencerem após o cadastro deverão permanecer consultáveis e sujeitos à baixa.
+A navegação principal tem somente **Visão geral** (`/painel`) e **Inventário** (`/produtos`). O painel combina banner azul (aproximadamente 60% da largura) e coroa com legenda (40%); abaixo ficam quatro indicadores, até cinco lotes prioritários e as cinco baixas mais recentes do estabelecimento, em seções de largura integral. Em telas menores, a composição é vertical. A coroa conta lotes com saldo positivo nas quatro faixas exclusivas da tabela acima, com contagem, percentual e consulta filtrada na legenda.
+
+A consulta de validades foi incorporada ao Inventário: nome/código/lote, categoria, intervalos de validade, saldo, prazo, valor em estoque, detalhes e registro de baixa. Os filtros de hoje a 7/15/30 dias são cumulativos; 8–15 dias é um recorte próprio. Busca e filtros são mantidos na URL; as estatísticas do inventário resumem todos os lotes carregados, enquanto o texto de resultados identifica o recorte aplicado. Lotes zerados permanecem consultáveis.
+
+`/validade` e `/validade.html` redirecionam para o inventário com saldo positivo e ordem de validade, preservando os parâmetros de consulta reconhecidos, inclusive `filtro=vencidos`. O template legado não é mais renderizado pelas rotas. A confirmação de baixa mantém as melhorias anteriores e o destino de sucesso nos detalhes; o parâmetro de retorno é limitado ao inventário local e seus filtros conhecidos. Ao restaurar painel/inventário pelo cache de navegação, a página é recarregada para atualizar saldo e histórico. O histórico recente usa leitura das tabelas existentes, sem nova estrutura ou histórico global independente.
+
+Ambas as entradas rejeitam no backend validade anterior a hoje, com data de referência de São Paulo. Hoje e datas futuras são aceitos; os formulários também informam a data mínima. A regra não altera os lotes existentes: os que vencerem após uma entrada válida continuam consultáveis e sujeitos à baixa.
 
 ### Operações parcialmente implementadas
 
@@ -193,7 +199,11 @@ Existem APIs de alteração de validade e exclusão de lote, com verificações 
 
 O controle dessas ações exclusivamente pelo responsável, com histórico de alterações, é requisito futuro. Atualmente não há perfis de usuário diferenciados implementados.
 
-Produtos sem lotes permanecem no banco, mas não aparecem no inventário atual, que depende dos registros de lotes. Sua exibição é requisito aprovado para evolução.
+Produtos sem lotes aparecem no Inventário com identificação própria, saldo agregado zero, validade não aplicável e entrada direta pelo botão + Lote, quando ativos. Não são lotes fictícios nem se confundem com lotes zerados. Há filtros distintos para essas duas situações; filtros de validade só se aplicam a lotes. Busca por nome/código e categoria também encontra produtos sem lotes.
+
+`GET /api/catalogo` retorna o catálogo autenticado do estabelecimento; `GET /api/produtos` e `/api/lotes` mantêm seu contrato de lotes. O carregamento e a recarga da interface só substituem seus dados depois que ambas as consultas concluem.
+
+As duas entradas separam o POST de gravação da recarga. Após confirmação da API, o formulário fecha e é limpo; a mensagem persistente confirma o registro. Se apenas a recarga falhar, informa “listagem desatualizada” e orienta não repetir a entrada. Falha do POST conserva os campos e exibe erro no formulário. A baixa confirma seu resultado antes de navegar; o servidor registra a mensagem de sucesso após sair da transação, para exibição nos detalhes. Reenvio já registrado informa essa condição, sem uma nova baixa.
 
 ## 7. Autenticação e recuperação de senha
 
@@ -215,13 +225,13 @@ Não foram identificados limitação geral de tentativas de login nem revogaçã
 .\venv\Scripts\python.exe tests\test_mvp.py
 ```
 
-Os 16 métodos contemplam identidade do banco, cadastro, login, CSRF, duplicidade, múltiplos lotes, isolamento entre estabelecimentos, validação de dados, baixas parciais/totais, recuperação de senha de uso único e bloqueio da conexão SMTP mesmo com configuração fictícia completa.
+Os 22 métodos contemplam identidade do banco, cadastro, login, CSRF, duplicidade, múltiplos lotes, isolamento entre estabelecimentos, validação de dados, baixas parciais/totais, apresentação da confirmação nos limites das faixas de validade, recuperação de senha de uso único e bloqueio da conexão SMTP mesmo com configuração fictícia completa.
 
 A suíte utiliza a conexão autorizada, transações, savepoints e rollback. As sequências de IDs podem avançar mesmo após rollback. Não apagar dados existentes para resolver conflitos com fixtures.
 
-A cobertura atual não comprova concorrência real entre conexões independentes. Não foram identificados testes específicos para entrada por ID, alteração de validade, exclusão de lote, seus cenários de isolamento e vários indicadores do frontend.
+A cobertura atual não comprova concorrência real entre conexões independentes. A integração cobre entrada por ID, limites de validade, CSRF, isolamento e produto inativo. As regressões de navegador com fixtures verificam indicadores e interações do frontend. Permanecem lacunas de testes específicos para alteração de validade, exclusão de lote e seus cenários de isolamento.
 
-Ao implementar o bloqueio de entradas vencidas (RF-14), adaptar as fixtures que atualmente cadastram lotes com validade passada. Preservar os testes de baixa por vencimento, distinguindo rejeição de entrada vencida de estoque que venceu posteriormente. Alinhar a referência de datas ao fuso de São Paulo.
+As fixtures de entrada usam data válida e a suíte controla `today_local()` para simular vencimento posterior, sem depender da data local do host. A cobertura distingue rejeição de nova entrada vencida, aceitação de hoje/amanhã nas duas rotas e preservação do estoque e da baixa após o vencimento.
 
 ### Auditoria visual
 
@@ -234,6 +244,47 @@ O teste inicia um servidor temporário com fixtures em memória, separado do Pos
 O algoritmo usa um limiar uniforme de 4,5:1, enquanto o PRD distingue 4,5:1 para texto normal e 3:1 para texto grande, observadas as exceções aplicáveis. O script possui limitações na avaliação de gradientes, fotografias de fundo, responsividade e navegação por teclado. Um apontamento não comprova, isoladamente, violação de WCAG 2.2 AA.
 
 A auditoria não substitui testes funcionais no navegador nem avaliação completa de acessibilidade.
+
+### Confirmação de baixa no navegador
+
+```powershell
+node tests/check_baixa.cjs
+```
+
+Usa Playwright e Edge existentes, com servidor temporário e fixtures em memória, sem acessar PostgreSQL. Verifica identificação, faixas de validade, teclado/foco, limites de quantidade, resumo/valor, erro persistente, bloqueio de envio simultâneo, chave preservada na tentativa seguinte, redirecionamento, saldo zero, nomes longos, larguras de 1366/390/320 px e ampliação do texto a 200%. As respostas de gravação são simuladas; saldo e histórico reais são verificados pela integração. As capturas ficam na pasta temporária informada pelo comando. Os testes bloqueiam fontes externas e não substituem avaliação com leitor de tela ou usuários.
+
+Para inspecionar sem alterar estoque, execute `.\venv\Scripts\python.exe tests\preview_pages.py` e abra `http://127.0.0.1:PORT/baixa/1`, substituindo `PORT` pelo número exibido. Os cenários `?cenario=hoje`, `amanha`, `7dias`, `8dias`, `15dias`, `no-prazo`, `zerado` e `nome-longo` usam somente dados fictícios. Esse preview não grava baixas. Encerre com `Ctrl+C`.
+
+Validação de 26/11/2026 desta melhoria: **17/17 testes de integração aprovados** no banco autorizado; regressão de baixa no Edge aprovada e capturas desktop/celular revisadas. A auditoria de contraste analisou 573 textos e retornou cinco apontamentos na página pública Sobre nós, nenhum na confirmação de baixa. O comando global continua retornando falha por esses apontamentos fora do escopo. Não houve nova avaliação SUS nem certificação de conformidade WCAG.
+
+### Dashboard e inventário no navegador
+
+```powershell
+node tests/check_stock.cjs
+```
+
+Usa Edge/Playwright já disponíveis e o preview de fixtures, sem PostgreSQL. Verifica faixas exclusivas e filtros cumulativos, fórmulas e unidades, coroa, composição do dashboard, busca/filtros combinados, links antigos, retorno da baixa, teclado nos dois modais, estados vazio/erro, larguras de 1440/1366/1024/768/390/320 px e texto ampliado. As gravações são simuladas; a integração verifica a persistência real no banco isolado, com rollback. Capturas são gravadas na pasta temporária indicada na saída. Não substitui leitor de tela nem avaliação com pessoas.
+
+### Validação da reorganização — 26/11/2026
+
+- Diagnóstico pelo `db.py`: banco `valida_estoque_agente` e usuário `valida_agente_000777` confirmados.
+- Integração: **19/19 testes aprovados**, com dados fictícios, savepoints e rollback; inclui limite/ordenação/isolamento do histórico recente, links antigos e validação do retorno interno. Sequências podem avançar após rollback.
+- `node tests/check_baixa.cjs`: aprovado; melhorias anteriores da confirmação preservadas.
+- `node tests/check_stock.cjs`: aprovado, incluindo layout, filtros, contexto, modais, estados e responsividade. Capturas de desktop e celular revisadas; avaliação visual do responsável pendente.
+- `node tests/check_contrast.cjs`: **645 textos**, cinco apontamentos na página pública Sobre nós, nenhum nas telas alteradas. O comando global permanece com saída de falha por esses apontamentos anteriores, fora do escopo. O primeiro início do preview falhou; a repetição concluiu a auditoria. Os apontamentos exigem análise contextual e não certificam violações automaticamente.
+- Diagnóstico e testes locais precisaram de execução fora da restrição de rede/processos da sandbox. Não foram alteradas proteções, credenciais, estrutura do banco ou hospedagem. Não houve instalação de dependências, envio real de e-mail, commit ou push.
+
+Não houve avaliação com usuários, leitor de tela ou prova de concorrência real nesta reorganização. A percepção de usabilidade permanece pendente de avaliação; não foi medido ganho de SUS.
+
+### Correções operacionais — 27/11/2026
+
+- Integração: **22/22 testes aprovados** no banco `valida_estoque_agente`, usuário `valida_agente_000777`, via `db.py`, com savepoints e rollback. Datas fixas e avanço controlado substituem entradas já vencidas nas fixtures. Sequências podem avançar.
+- `node tests/check_operations.cjs`: regressão focada em catálogo/contagem, sem lotes versus saldo zero, busca/filtros, primeira entrada, limites de validade e gravação versus recarga nas duas entradas. Usa somente fixtures, sem PostgreSQL; capturas restritas ao Inventário e entrada.
+- `node tests/check_baixa.cjs`: regressão da confirmação aprovada; a integração verifica saldo, histórico e mensagem de sucesso após gravação e reenvio.
+- Não foi repetida a auditoria visual global nem a auditoria de composição do dashboard, pois há ajustes visuais manuais em andamento. `tests/check_stock.cjs` foi atualizado para a consulta de catálogo, mas não reexecutado nesta etapa.
+- `style_2.css`, a composição do banner/coroa, o esquema, credenciais, permissões e isolamento não foram alterados pelo agente. Não houve instalação, commit ou push.
+
+Validação manual, no ambiente autorizado e com dados fictícios: tentar ontem/hoje/amanhã nas duas entradas; buscar um produto já existente sem lotes e adicionar seu primeiro lote; comparar com um lote zerado; conferir contagem de produtos e mensagem/histórico após baixa. A falha específica de recarga após POST confirmado é exercitada pela regressão automatizada, separadamente de uma falha de gravação.
 
 ### Referência histórica — 25/11/2026
 
@@ -253,9 +304,7 @@ Os itens a seguir não devem ser tratados como recursos já entregues:
 - Vendas por lote, redução automática do saldo e acompanhamento da receita.
 - Descontos por produto.
 - Notificações persistentes no sistema, por e-mail e WhatsApp; os indicadores visuais de vencimento existentes não representam a entrega completa desse requisito.
-- Exibição de produtos sem lotes.
 - Categorias padrão com possibilidade de personalização.
-- Bloqueio de novas entradas com validade passada.
 - Alterações de lotes restritas ao responsável, com histórico.
 
 Consulte o `PRD.md` para os critérios de aceitação, as prioridades e as decisões pendentes. Não implemente melhorias apenas por estarem listadas neste README.

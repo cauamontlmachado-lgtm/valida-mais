@@ -16,6 +16,7 @@ from datetime import date, timedelta, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'valida_mais' / 'valida_mais'))
 import app as web
@@ -45,6 +46,8 @@ class MVPTest(unittest.TestCase):
                     cur.execute('RELEASE SAVEPOINT ' + savepoint)
 
         self.addCleanup(patch.stopall)
+        self.reference = date(2026, 11, 27)
+        patch.object(web, 'today_local', return_value=self.reference).start()
         patch.object(web, 'get_cursor', cursor).start()
         web.app.config['TESTING'] = True
         self.client = web.app.test_client()
@@ -70,15 +73,17 @@ class MVPTest(unittest.TestCase):
     def create_lot(self, client=None, **changes):
         client = client or self.client
         data = dict(name='Produto de teste transacional', barcode='', category='Mercearia',
-                    lot='L1', quantity=10, expiry=(date.today()-timedelta(days=1)).isoformat(), cost='4.50')
+                    lot='L1', quantity=10, expiry=self.reference.isoformat(), cost='4.50')
         data.update(changes)
         return client.post('/api/produtos', json=data, headers={'X-CSRF-Token':self.csrf(client)})
 
     def baixa(self, lot, quantity=3, reason='vencimento', key=None, client=None):
         client = client or self.client
-        return client.post(f'/api/lotes/{lot}/baixas', json=dict(quantity=quantity, reason=reason,
-                           note='Teste transacional', operation_key=key or str(uuid4())),
-                           headers={'X-CSRF-Token':self.csrf(client)})
+        # Simula estoque que venceu depois de uma entrada válida.
+        with patch.object(web, 'today_local', return_value=self.reference + timedelta(days=1)):
+            return client.post(f'/api/lotes/{lot}/baixas', json=dict(quantity=quantity, reason=reason,
+                               note='Teste transacional', operation_key=key or str(uuid4())),
+                               headers={'X-CSRF-Token':self.csrf(client)})
 
     def test_database_identity(self):
         with self.conn.cursor() as cur:
@@ -100,7 +105,9 @@ class MVPTest(unittest.TestCase):
         self.assertEqual(self.client.get('/').status_code,200)
         self.assertIn('Sobre o Valida+'.lower(),self.client.get('/').get_data(as_text=True).lower())
         self.assertEqual(self.client.get('/painel').status_code,302)
+        self.assertEqual(self.client.get('/baixa/1').status_code,302)
         self.assertEqual(self.client.get('/api/produtos').status_code,401)
+        self.assertEqual(self.client.get('/api/catalogo').status_code,401)
         self.assertEqual(self.client.post('/cadastro', data={}).status_code,400)
 
     def test_register_login_and_logout(self):
@@ -123,9 +130,154 @@ class MVPTest(unittest.TestCase):
         lots = self.client.get('/api/produtos').json
         self.assertEqual(len(lots),2)
         self.assertEqual(lots[0]['product_id'],lots[1]['product_id'])
-        self.assertEqual(lots[0]['expiry'],(date.today()-timedelta(days=1)).isoformat())
-        for path in ('/', '/validade', f'/lote/{a.json["id"]}', f'/baixa/{a.json["id"]}'):
+        self.assertEqual(lots[0]['expiry'],self.reference.isoformat())
+        for path in ('/', '/painel', f'/lote/{a.json["id"]}', f'/baixa/{a.json["id"]}'):
             self.assertEqual(self.client.get(path).status_code,200,path)
+
+    def test_legacy_expiry_and_inventory_return(self):
+        self.assertEqual(self.client.get('/validade').status_code, 302)
+        self.assertIn('login', self.client.get('/validade').location)
+        self.register()
+        for path in ('/validade', '/validade.html'):
+            response = self.client.get(path, query_string={'filtro': 'vencidos', 'q': 'leite', 'categoria': 'Mercearia'})
+            self.assertEqual(response.status_code, 302)
+            target = urlsplit(response.location)
+            self.assertEqual(target.path, '/produtos')
+            self.assertEqual(parse_qs(target.query), dict(filtro=['vencidos'], q=['leite'],
+                categoria=['Mercearia'], saldo=['com-saldo'], ordenar=['validade']))
+        lot = self.create_lot().json['id']
+        context = '/produtos?q=teste&filtro=8-15&saldo=com-saldo'
+        for path in (f'/lote/{lot}', f'/baixa/{lot}'):
+            response = self.client.get(path, query_string={'retorno': context})
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('filtro=8-15', response.get_data(as_text=True))
+            for invalid in ('https://example.invalid/produtos', '//example.invalid/produtos', '/login', '/produtos#externo'):
+                html = self.client.get(path, query_string={'retorno': invalid}).get_data(as_text=True)
+                self.assertNotIn('example.invalid', html)
+                if path.startswith('/baixa'):
+                    self.assertIn('data-return=""', html)
+
+    def test_new_lot_expiry_limits_in_both_entries(self):
+        self.register()
+        yesterday = (self.reference - timedelta(days=1)).isoformat()
+        invalid = self.create_lot(name='Entrada rejeitada', expiry=yesterday)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(invalid.json['campo'], 'expiry')
+        self.assertEqual(self.client.get('/api/catalogo').json, [])
+        self.assertEqual(self.client.get('/api/lotes').json, [])
+        for days in (0, 1):
+            expiry = (self.reference + timedelta(days=days)).isoformat()
+            created = self.create_lot(lot=f'INICIAL-{days}', expiry=expiry)
+            self.assertEqual(created.status_code, 201, created.json)
+            if days == 0:
+                today_lot = created.json['id']
+        product_id = self.client.get('/api/catalogo').json[0]['id']
+        target = f'/api/produtos/{product_id}/lotes'
+        data = dict(lot='NOVO', quantity=2, cost='1.50', expiry=yesterday)
+        response = self.client.post(target, json=data, headers={'X-CSRF-Token': self.csrf()})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json['campo'], 'expiry')
+        self.assertEqual(len(self.client.get('/api/lotes').json), 2)
+        for days in (0, 1):
+            data.update(lot=f'ENTRADA-{days}', expiry=(self.reference + timedelta(days=days)).isoformat())
+            response = self.client.post(target, json=data, headers={'X-CSRF-Token': self.csrf()})
+            self.assertEqual(response.status_code, 201, response.json)
+        # Hoje ainda não permite baixa por vencimento; depois de vencer o lote é preservado.
+        lot = today_lot
+        self.assertEqual(self.client.post(f'/api/lotes/{lot}/baixas', json=dict(
+            quantity=1, reason='vencimento', operation_key=str(uuid4())),
+            headers={'X-CSRF-Token': self.csrf()}).status_code, 400)
+        with patch.object(web, 'today_local', return_value=self.reference + timedelta(days=2)):
+            self.assertEqual(self.client.get(f'/lote/{lot}').status_code, 200)
+            self.assertIn('Vencido', self.client.get(f'/baixa/{lot}').get_data(as_text=True))
+            self.assertEqual(self.client.post(f'/api/lotes/{lot}/baixas', json=dict(
+                quantity=1, reason='vencimento', operation_key=str(uuid4())),
+                headers={'X-CSRF-Token': self.csrf()}).status_code, 200)
+
+    def test_catalog_includes_products_without_lots_and_preserves_scope(self):
+        self.register()
+        first = self.create_lot().json['id']
+        self.create_lot(lot='OUTRO')
+        with self.client.session_transaction() as sess:
+            user_id = sess['usuario_id']
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT estabelecimento_id FROM usuarios WHERE id=%s', (user_id,))
+            establishment = cur.fetchone()[0]
+            cur.execute('INSERT INTO produtos (estabelecimento_id,nome,codigo_barras,categoria) VALUES (%s,%s,%s,%s) RETURNING id',
+                        (establishment, 'Produto sem lotes', '00001234', 'Mercearia'))
+            product_id = cur.fetchone()[0]
+        catalog = self.client.get('/api/catalogo').json
+        self.assertEqual(len(catalog), 2)
+        self.assertTrue(any(p['id'] == product_id and p['barcode'] == '00001234' for p in catalog))
+        self.assertEqual(len(self.client.get('/api/produtos').json), 2)
+        self.assertEqual(self.baixa(first, quantity=10).status_code, 200)
+        self.assertEqual(self.client.get('/api/produtos').json[0]['quantity'], 0)
+        self.assertEqual(len(self.client.get('/api/catalogo').json), 2)
+        target = f'/api/produtos/{product_id}/lotes'
+        data = dict(lot='PRIMEIRO', quantity=3, cost='2.00', expiry=self.reference.isoformat())
+        self.assertEqual(self.client.post(target, json=data).status_code, 400)
+        other = web.app.test_client()
+        self.register(other, other=True)
+        self.assertEqual(other.get(f'/api/catalogo?estabelecimento_id={establishment}').json, [])
+        self.assertEqual(other.post(target, json=data, headers={'X-CSRF-Token': self.csrf(other)}).status_code, 404)
+        self.assertEqual(self.client.post(target, json=data, headers={'X-CSRF-Token': self.csrf()}).status_code, 201)
+        self.assertEqual(len(self.client.get('/api/catalogo').json), 2)
+        self.assertEqual(len(self.client.get('/api/lotes').json), 3)
+        with self.conn.cursor() as cur:
+            cur.execute('UPDATE produtos SET ativo=FALSE WHERE id=%s AND estabelecimento_id=%s', (product_id, establishment))
+        data['lot'] = 'INATIVO'
+        self.assertEqual(self.client.post(target, json=data, headers={'X-CSRF-Token': self.csrf()}).status_code, 404)
+
+    def test_successful_baixa_feedback_and_repeated_confirmation(self):
+        self.register()
+        lot = self.create_lot().json['id']
+        key = str(uuid4())
+        self.assertEqual(self.baixa(lot, key=key).status_code, 200)
+        html = self.client.get(f'/lote/{lot}').get_data(as_text=True)
+        self.assertIn('Baixa registrada com sucesso.', html)
+        self.assertNotIn('Baixa registrada com sucesso.', self.client.get(f'/lote/{lot}').get_data(as_text=True))
+        self.assertEqual(self.baixa(lot, key=key).status_code, 200)
+        self.assertIn('Baixa já registrada.', self.client.get(f'/lote/{lot}').get_data(as_text=True))
+        self.assertEqual(self.client.get('/api/lotes').json[0]['quantity'], 7)
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT COUNT(*) FROM baixas_estoque WHERE lote_id=%s', (lot,))
+            self.assertEqual(cur.fetchone()[0], 1)
+
+    def test_dashboard_recent_history_limit_order_and_isolation(self):
+        self.register()
+        lot = self.create_lot(quantity=12, lot='HISTORICO-PRINCIPAL').json['id']
+        keys = []
+        for _ in range(6):
+            key = str(uuid4())
+            keys.append(key)
+            self.assertEqual(self.baixa(lot, quantity=2, key=key).status_code, 200)
+        # A mesma data exercita o desempate por identificador; só dados deste teste.
+        with self.conn.cursor() as cur:
+            for index, key in enumerate(keys):
+                cur.execute('UPDATE baixas_estoque SET criado_em=%s, observacao=%s WHERE lote_id=%s AND chave_operacao=%s',
+                            (datetime(2026, 11, 26, 15, tzinfo=timezone.utc), f'Evento {index}', lot, key))
+        from flask import template_rendered
+        captured = []
+        def capture(sender, template, context, **extra):
+            if template.name == 'index_1.html':
+                captured.append(context['recent_history'])
+        template_rendered.connect(capture, web.app)
+        try:
+            html = self.client.get('/painel').get_data(as_text=True)
+            self.assertIn('HISTORICO-PRINCIPAL', html)
+            self.assertIn('26/11/2026 12:00', html)
+            self.assertEqual(len(captured[-1]), 5)
+            self.assertEqual([entry['id'] for entry in captured[-1]], sorted([entry['id'] for entry in captured[-1]], reverse=True))
+            with self.conn.cursor() as cur:
+                cur.execute('SELECT id FROM baixas_estoque WHERE lote_id=%s ORDER BY id DESC LIMIT 5', (lot,))
+                self.assertEqual([entry['id'] for entry in captured[-1]], [row[0] for row in cur.fetchall()])
+            self.assertEqual(self.client.get('/api/produtos').json[0]['quantity'], 0)
+            other = web.app.test_client()
+            self.register(other, other=True)
+            self.assertNotIn('HISTORICO-PRINCIPAL', other.get('/painel').get_data(as_text=True))
+            self.assertEqual(captured[-1], [])
+        finally:
+            template_rendered.disconnect(capture, web.app)
 
     def test_barcode_cannot_identify_different_products(self):
         self.register()
@@ -189,6 +341,31 @@ class MVPTest(unittest.TestCase):
         self.assertEqual(self.baixa(lot,quantity=7).status_code,200)
         self.assertEqual(self.client.get('/api/produtos').json[0]['quantity'],0)
         self.assertIn('Teste transacional', self.client.get(f'/lote/{lot}').get_data(as_text=True))
+        confirmation = self.client.get(f'/baixa/{lot}').get_data(as_text=True)
+        self.assertIn('Este lote está sem estoque.', confirmation)
+        self.assertRegex(confirmation, r'id="discard-quantity"[^>]*disabled')
+        self.assertRegex(confirmation, r'type="submit"[^>]*disabled')
+
+    def test_confirmation_expiry_and_identification(self):
+        self.register()
+        reference = date(2026, 11, 26)
+        for days, label in [(-1, 'Vencido'), (0, 'Vence hoje'), (1, 'Urgente'),
+                            (7, 'Urgente'), (8, 'Próximo'), (15, 'Próximo'), (16, 'No prazo')]:
+            with self.subTest(days=days):
+                expiry = (reference + timedelta(days=days)).isoformat()
+                with patch.object(web, 'today_local', return_value=min(reference, date.fromisoformat(expiry))):
+                    lot = self.create_lot(lot=f'VALIDADE-{days}', expiry=expiry).json['id']
+                with patch.object(web, 'today_local', return_value=reference):
+                    response = self.client.get(f'/baixa/{lot}')
+                self.assertEqual(response.status_code, 200)
+                html = response.get_data(as_text=True)
+                self.assertIn('Produto de teste transacional', html)
+                self.assertIn(f'VALIDADE-{days}', html)
+                self.assertIn(f'<time datetime="{expiry}">', html)
+                self.assertIn(f'>{label}</span>', html)
+                self.assertIn('10 unidades', html)
+                self.assertIn('Quantidade que será retirada', html)
+                self.assertIn('Confirmar baixa', html)
 
     def test_establishment_isolation(self):
         self.register()
@@ -197,11 +374,12 @@ class MVPTest(unittest.TestCase):
         self.register(other,other=True)
         self.assertEqual(other.get('/api/produtos').json,[])
         self.assertEqual(other.get(f'/lote/{lot}').status_code,404)
+        self.assertEqual(other.get(f'/baixa/{lot}').status_code,404)
         self.assertEqual(self.baixa(lot,client=other).status_code,404)
 
     def test_future_expiry_and_non_expiry_loss(self):
         self.register()
-        lot = self.create_lot(expiry=(date.today()+timedelta(days=30)).isoformat()).json['id']
+        lot = self.create_lot(expiry=(self.reference+timedelta(days=30)).isoformat()).json['id']
         self.assertEqual(self.baixa(lot).status_code,400)
         self.assertEqual(self.baixa(lot,reason='avaria').status_code,200)
 

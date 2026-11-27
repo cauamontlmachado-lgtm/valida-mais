@@ -1,9 +1,27 @@
 const $ = (selector) => document.querySelector(selector);
-const todayISO = new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Sao_Paulo'}).format(new Date());
+const todayISO = document.body.dataset.today || new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Sao_Paulo'}).format(new Date());
 const money = (n) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dateBR = (s) => new Date(s + "T12:00:00").toLocaleDateString("pt-BR");
 const daysUntil = (s) => Math.round((Date.parse(s + 'T00:00:00Z') - Date.parse(todayISO + 'T00:00:00Z')) / 86400000);
 let registeredItems = [];
+let registeredProducts = [];
+async function loadStock() {
+  const [lots, products] = await Promise.all([api('/api/produtos'), api('/api/catalogo')]);
+  registeredItems = lots;
+  registeredProducts = products;
+}
+function productWithoutLotsRow(product) {
+  const name = escapeHTML(product.name);
+  return `<tr data-product-without-lots="${product.id}">
+    <td data-label="Produto / lote"><strong>${name}</strong><small class="product-sub">Sem lotes</small></td>
+    <td data-label="Categoria">${escapeHTML(product.category)}</td>
+    <td data-label="Validade">Não se aplica</td>
+    <td data-label="Saldo">0 un.</td>
+    <td data-label="Situação / prazo"><span class="no-stock">Sem lotes cadastrados</span></td>
+    <td data-label="Valor em estoque">${money(0)}</td>
+    <td data-label="Ações">${product.active === false ? '<span class="no-stock">Produto inativo</span>' :
+      `<button type="button" class="btn btn-primary lot-action add-lot-btn" data-product-id="${product.id}" aria-label="Adicionar lote ao produto ${name}">+ Lote</button>`}</td></tr>`;
+}
 async function api(url, options = {}) {
   const response = await fetch(url, {...options, headers: {'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content, ...options.headers}});
   const data = await response.json().catch(() => ({}));
@@ -25,102 +43,160 @@ function statusFor(item) {
   if (d <= 15) return { label: "Próximo", cls: "soon", days: d };
   return { label: "No prazo", cls: "ok", days: d };
 }
-function itemRow(item, mode = "expiry") {
-  item = {...item, name: escapeHTML(item.name), lot: escapeHTML(item.lot), category: escapeHTML(item.category), barcode: escapeHTML(item.barcode)};
-  const s = statusFor(item);
-  const value = item.quantity * Number(item.cost);
-  const thumb = '<span class="product-thumb">📦</span>';
-  if (mode === "dashboard")
-    return `<tr><td><div class="product-cell">${thumb}<a href="/lote/${item.id}">${item.name}<small class="product-sub">${item.lot}</small></a></div></td><td>${item.quantity} un.</td><td>${dateBR(item.expiry)}</td><td><span class="status-tag ${s.cls}">${s.label}</span></td></tr>`;
-  if (mode === "products")
-    return `
-  <tr>
-      <td>
-        <div class="product-cell">
-          ${thumb}
-          <a href="/lote/${item.id}">
-            ${item.name}
-            <small class="product-sub">
-              ${item.lot}
-            </small>
-          </a>
-        </div>
-      </td>
-
-      <td>${item.category}</td>
-
-      <td>${item.quantity} un.</td>
-
-      <td>${dateBR(item.expiry)}</td>
-
-      <td>
-        <div class="inventory-actions">
-
-          <button
-            type="button"
-            class="btn btn-primary lot-action add-lot-btn"
-            data-product-id="${item.product_id}"
-            aria-label="Adicionar lote ao produto ${item.name}"
-          >
-            + Lote
-          </button>
-
-          ${
-            Number(item.quantity) > 0
-              ? `
-                <a
-                  class="btn btn-outline lot-action"
-                  href="/baixa/${item.id}"
-                  aria-label="Registrar baixa do lote ${item.lot}"
-                >
-                  Dar baixa
-                </a>
-              `
-              : `<span class="no-stock">Sem estoque</span>`
-          }
-
-        </div>
-      </td>
-    </tr>`;
-
-  const prazo =
-    s.days < 0 ? `há ${Math.abs(s.days)} dia(s)` : s.days === 0 ? "Hoje" : `em ${s.days} dia(s)`;
-  return `<tr><td><div class="product-cell">${thumb}<a href="/lote/${item.id}">${item.name}<small class="product-sub">${item.lot}</small></a></div></td><td>${item.quantity} un.</td><td>${dateBR(item.expiry)}</td><td>${prazo}</td><td>${money(value)}</td><td><span class="status-tag ${s.cls}">${s.label}</span></td></tr>`;
+const expiryBands = [
+  {key: 'vencidos', label: 'Vencidos', interval: 'Antes de hoje', filter: 'vencidos'},
+  {key: 'urgentes', label: 'Urgentes', interval: 'Hoje a 7 dias', filter: '7'},
+  {key: 'proximos', label: 'Próximos', interval: '8 a 15 dias', filter: '8-15'},
+  {key: 'no-prazo', label: 'No prazo', interval: 'Acima de 15 dias', filter: 'mais15'},
+];
+function bandFor(item) {
+  const days = daysUntil(item.expiry);
+  return days < 0 ? 'vencidos' : days <= 7 ? 'urgentes' : days <= 15 ? 'proximos' : 'no-prazo';
+}
+function matchesExpiry(item, filter) {
+  const d = daysUntil(item.expiry);
+  if (filter === 'vencidos') return d < 0;
+  if (filter === '7') return d >= 0 && d <= 7;
+  if (filter === '8-15') return d >= 8 && d <= 15;
+  if (filter === '15') return d >= 0 && d <= 15;
+  if (filter === '30') return d >= 0 && d <= 30;
+  if (filter === 'mais15') return d > 15;
+  if (filter === 'atencao') return d <= 15;
+  return true;
+}
+function lotLink(item, path = 'lote') {
+  const context = document.body.dataset.page === 'produtos' ? location.pathname + location.search : '';
+  return `/${path}/${item.id}` + (context ? `?${new URLSearchParams({retorno: context})}` : '');
+}
+function itemRow(item, mode = 'products') {
+  const name = escapeHTML(item.name), lot = escapeHTML(item.lot);
+  const status = statusFor(item);
+  const days = status.days;
+  const unit = Math.abs(days) === 1 ? 'dia' : 'dias';
+  const prazo = days < 0 ? `Venceu há ${Math.abs(days)} ${unit}` : days === 0 ? 'Vence hoje' : `Vence em ${days} ${unit}`;
+  const detail = `<a href="${escapeHTML(lotLink(item))}">${name}</a><small class="product-sub">Lote ${lot}</small>`;
+  const expiry = `<time datetime="${item.expiry}">${dateBR(item.expiry)}</time>`;
+  const tag = `<span class="status-tag ${status.cls}">${days === 0 ? 'Vence hoje' : status.label}</span>`;
+  const discard = Number(item.quantity) > 0
+    ? `<a class="btn btn-outline lot-action" href="${escapeHTML(lotLink(item, 'baixa'))}" aria-label="Registrar baixa do lote ${lot} de ${name}">Registrar baixa</a>`
+    : '<span class="no-stock">Sem saldo</span>';
+  if (mode === 'dashboard') return `<tr>
+    <td data-label="Produto / lote">${detail}</td>
+    <td data-label="Validade">${expiry}<small class="product-sub">${prazo}</small></td>
+    <td data-label="Saldo">${item.quantity} un.</td>
+    <td data-label="Status">${tag}</td>
+    <td data-label="Ação">${discard}</td></tr>`;
+  return `<tr>
+    <td data-label="Produto / lote">${detail}</td>
+    <td data-label="Categoria">${escapeHTML(item.category)}</td>
+    <td data-label="Validade">${expiry}</td>
+    <td data-label="Saldo">${item.quantity} un.</td>
+    <td data-label="Situação / prazo">${Number(item.quantity) === 0 ? '<span class="no-stock">Sem saldo</span>' : tag}<small class="product-sub">${prazo}</small></td>
+    <td data-label="Valor em estoque">${money(item.quantity * Number(item.cost))}</td>
+    <td data-label="Ações"><div class="inventory-actions">${discard}
+      <button type="button" class="btn btn-primary lot-action add-lot-btn"
+        data-product-id="${item.product_id}" aria-label="Adicionar lote ao produto ${name}">+ Lote</button>
+    </div></td></tr>`;
+}
+function renderDistribution(items) {
+  const total = items.length;
+  $('#distribution-total').textContent = total;
+  let offset = 0;
+  $('#donut-segments').innerHTML = expiryBands.map(band => {
+    const count = items.filter(item => bandFor(item) === band.key).length;
+    if (!count) return '';
+    const percent = count / total * 100;
+    const segment = `<circle class="donut-segment band-${band.key}" cx="60" cy="60" r="46" pathLength="100" stroke-dasharray="${percent} ${100 - percent}" stroke-dashoffset="${-offset}" />`;
+    offset += percent;
+    return segment;
+  }).join('');
+  $('#distribution-legend').innerHTML = expiryBands.map(band => {
+    const count = items.filter(item => bandFor(item) === band.key).length;
+    const percent = total ? count / total * 100 : 0;
+    const formatted = percent.toLocaleString('pt-BR', {maximumFractionDigits: 1});
+    return `<li><a class="legend-link band-${band.key}" href="/produtos?filtro=${band.filter}&amp;saldo=com-saldo&amp;ordenar=validade">
+      <span class="legend-swatch" aria-hidden="true"></span><span>${band.label}<small>${band.interval}</small></span>
+      <span class="legend-count">${count} <small>(${formatted}%)</small></span></a></li>`;
+  }).join('');
+  $('#distribution-content').setAttribute('aria-busy', 'false');
+  $('#distribution-message').textContent = total ? '' : 'Nenhum lote com saldo positivo.';
 }
 function initDashboard() {
   const items = getItems().filter(i => i.quantity > 0);
-  const exp = items.filter((i) => daysUntil(i.expiry) >= 0 && daysUntil(i.expiry) <= 15);
-  const expired = items.filter((i) => daysUntil(i.expiry) < 0);
-  const risk = exp.reduce((sum, i) => sum + i.quantity * Number(i.cost), 0);
-  $("#stat-products").textContent = new Set(getItems().map((i) => i.product_id)).size;
-  $("#stat-expiring").textContent = exp.length;
-  $("#stat-expired").textContent = expired.length;
-  $("#stat-risk").textContent = money(risk);
-  const rows = [...expired, ...exp].sort((a, b) => a.expiry.localeCompare(b.expiry)).slice(0, 5);
-  $("#dashboard-expiring").innerHTML =
-    rows.map((i) => itemRow(i, "dashboard")).join("") ||
-    '<tr><td colspan="4">Nenhum lote requer atenção.</td></tr>';
+  const exp = items.filter(i => matchesExpiry(i, '15'));
+  const expired = items.filter(i => matchesExpiry(i, 'vencidos'));
+  $('#stat-products').textContent = registeredProducts.length;
+  $('#stat-expiring').textContent = exp.length;
+  $('#stat-expired').textContent = expired.length;
+  $('#stat-risk').textContent = money(exp.reduce((sum, i) => sum + i.quantity * Number(i.cost), 0));
+  const rows = [...expired, ...exp].sort((a, b) => a.expiry.localeCompare(b.expiry) || a.id - b.id).slice(0, 5);
+  $('#dashboard-expiring').innerHTML = rows.map(i => itemRow(i, 'dashboard')).join('') ||
+    '<tr><td colspan="5">Nenhum lote requer atenção. Consulte os demais lotes no inventário.</td></tr>';
+  renderDistribution(items);
 }
 function initProducts() {
-  const render = () => {
-    const items = getItems();
-    const q = $("#product-search").value.toLowerCase();
-    const cat = $("#category-filter").value;
-    const filtered = items.filter(
-      (i) =>
-        (i.name.toLowerCase().includes(q) ||
-          (i.barcode || "").includes(q) ||
-          (i.lot || "").toLowerCase().includes(q)) &&
-        (!cat || i.category === cat),
-    );
-    $("#products-table").innerHTML = filtered.map((i) => itemRow(i, "products")).join("");
-    $("#products-empty").classList.toggle("hidden", filtered.length > 0);
-    $("#product-count").textContent = new Set(items.map((i) => i.product_id)).size;
-    $("#lot-count").textContent = items.length;
-    $("#unit-count").textContent = items.reduce((s, i) => s + Number(i.quantity), 0);
+  const controls = {q: $('#product-search'), categoria: $('#category-filter'),
+    filtro: $('#inventory-expiry-filter'), saldo: $('#inventory-stock-filter')};
+  // Categorias já presentes nos registros também devem poder ser consultadas.
+  for (const category of [...new Set(registeredProducts.map(i => i.category))].sort()) {
+    if (![...controls.categoria.options].some(option => option.value === category)) {
+      controls.categoria.add(new Option(category, category));
+    }
+  }
+  const readFilters = () => {
+    const params = new URLSearchParams(location.search);
+    for (const [key, control] of Object.entries(controls)) {
+      const value = params.get(key) || '';
+      if (control.tagName === 'SELECT') {
+        control.value = [...control.options].some(option => option.value === value) ? value : '';
+      } else control.value = value.slice(0, 150);
+    }
   };
-  $("#product-search").addEventListener("input", render);
-  $("#category-filter").addEventListener("change", render);
+  const render = () => {
+    const params = new URLSearchParams();
+    for (const [key, control] of Object.entries(controls)) {
+      if (control.value.trim()) params.set(key, control.value.trim());
+    }
+    params.set('ordenar', 'validade');
+    history.replaceState(null, '', `/produtos?${params}`);
+    const items = getItems();
+    const q = controls.q.value.trim().toLowerCase();
+    const filtered = items.filter(i =>
+      (i.name.toLowerCase().includes(q) || (i.barcode || '').toLowerCase().includes(q) || (i.lot || '').toLowerCase().includes(q)) &&
+      (!controls.categoria.value || i.category === controls.categoria.value) &&
+      matchesExpiry(i, controls.filtro.value) &&
+      (!controls.saldo.value || (controls.saldo.value === 'com-saldo' ? i.quantity > 0 : controls.saldo.value === 'zerado' && Number(i.quantity) === 0))
+    ).sort((a, b) => a.expiry.localeCompare(b.expiry) || a.id - b.id);
+    const productsWithLots = new Set(items.map(i => Number(i.product_id)));
+    const withoutLots = registeredProducts.filter(p => !productsWithLots.has(Number(p.id)) &&
+      (!q || p.name.toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q)) &&
+      (!controls.categoria.value || p.category === controls.categoria.value) &&
+      !controls.filtro.value && (!controls.saldo.value || controls.saldo.value === 'sem-lotes'));
+    $('#products-table').innerHTML = filtered.map(i => itemRow(i)).join('') + withoutLots.map(productWithoutLotsRow).join('');
+    $('#products-empty').classList.toggle('hidden', filtered.length + withoutLots.length > 0);
+    $('#product-count').textContent = registeredProducts.length;
+    $('#lot-count').textContent = items.length;
+    $('#unit-count').textContent = items.reduce((sum, i) => sum + Number(i.quantity), 0);
+    const labels = [];
+    if (controls.q.value.trim()) labels.push(`Busca: “${controls.q.value.trim()}”`);
+    for (const key of ['categoria', 'filtro', 'saldo']) {
+      const control = controls[key];
+      if (control.value) labels.push(control.selectedOptions[0].textContent);
+    }
+    $('#inventory-filter-summary').textContent = `${filtered.length} de ${items.length} lotes encontrados. ` +
+      `Produtos sem lotes exibidos: ${withoutLots.length}. ` +
+      (labels.length ? `Filtros: ${labels.join('; ')}.` : 'Inclui lotes zerados e produtos sem lotes.');
+    $('#clear-filters').disabled = !labels.length;
+  };
+  readFilters();
+  controls.q.addEventListener('input', render);
+  for (const key of ['categoria', 'filtro', 'saldo']) controls[key].addEventListener('change', render);
+  $('#clear-filters').addEventListener('click', () => {
+    Object.values(controls).forEach(control => { control.value = ''; });
+    render();
+    controls.q.focus();
+  });
+  window.addEventListener('popstate', () => { readFilters(); render(); });
   const modal = $("#product-modal");
   const open = () => { modal.classList.remove("hidden"); $('#product-form input:not([type="hidden"])').focus(); };
   const close = () => { modal.classList.add("hidden"); $('#open-form').focus(); };
@@ -131,39 +207,52 @@ function initProducts() {
     if (e.target === modal) close();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  const entryFeedback = $('#entry-feedback');
+  async function refreshAfterEntry(message) {
+    entryFeedback.textContent = message;
+    entryFeedback.classList.remove('hidden');
+    try {
+      await loadStock();
+      render();
+      document.querySelector('.status-pill').textContent = 'Registros carregados';
+    } catch {
+      entryFeedback.textContent = message + ' Não foi possível atualizar a listagem. Recarregue a página; não repita esta entrada.';
+      document.querySelector('.status-pill').textContent = 'Listagem desatualizada';
+    }
+  }
   $("#product-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = new FormData(e.target);
     const button = e.target.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    entryFeedback.textContent = '';
+    entryFeedback.classList.add('hidden');
+    const f = new FormData(e.target);
     const errorBox = $('#product-form-error');
     errorBox.textContent = '';
     errorBox.classList.add('hidden');
     $('#product-barcode').removeAttribute('aria-invalid');
+    e.target.elements.expiry.removeAttribute('aria-invalid');
     button.disabled = true;
+    let result;
     try {
-    await api('/api/produtos', {method: 'POST', body: JSON.stringify({
-      name: f.get("name").trim(),
-      barcode: f.get("barcode").trim(),
-      category: f.get("category"),
-      lot: f.get("lot").trim(),
-      quantity: Number(f.get("quantity")),
-      expiry: f.get("expiry"),
-      cost: Number(f.get("cost")),
-    })});
-    e.target.reset();
-    close();
-    try { registeredItems = await api('/api/produtos'); }
-    catch { showToast('Cadastro salvo. Atualize a página para recarregar o estoque.'); return; }
-    render();
-    showToast("Produto e lote cadastrados com sucesso!", "sucesso");
+      result = await api('/api/produtos', {method: 'POST', body: JSON.stringify({
+        name: f.get('name').trim(), barcode: f.get('barcode').trim(), category: f.get('category'),
+        lot: f.get('lot').trim(), quantity: Number(f.get('quantity')), expiry: f.get('expiry'), cost: Number(f.get('cost')),
+      })});
     } catch (error) {
       errorBox.textContent = error.message;
       errorBox.classList.remove('hidden');
-      if (error.field === 'barcode') { $('#product-barcode').setAttribute('aria-invalid', 'true'); $('#product-barcode').focus(); }
+      const field = error.field === 'barcode' ? $('#product-barcode') : error.field === 'expiry' ? e.target.elements.expiry : null;
+      if (field) { field.setAttribute('aria-invalid', 'true'); field.focus(); }
+      button.disabled = false;
+      return;
     }
-    finally { button.disabled = false; }
+    e.target.reset();
+    close();
+    await refreshAfterEntry(result.mensagem || 'Entrada de estoque registrada com sucesso!');
+    button.disabled = false;
   });
-  
+
   // Entrada de lotes em produtos existentes
   const lotModal = $("#add-lot-modal");
   const lotForm = $("#add-lot-form");
@@ -184,9 +273,7 @@ function initProducts() {
     if (!button) return;
 
     const productId = Number(button.dataset.productId);
-    const product = getItems().find(
-      (item) => Number(item.product_id) === productId
-    );
+    const product = registeredProducts.find(item => Number(item.id) === productId);
 
     if (!product) {
       showToast("Produto não encontrado.");
@@ -215,89 +302,60 @@ function initProducts() {
     }
   });
 
-  lotForm.addEventListener("submit", async (event) => {
+  lotForm.addEventListener('submit', async event => {
     event.preventDefault();
-
     const button = lotForm.querySelector('button[type="submit"]');
-    const productId = $("#add-lot-product-id").value;
-    const formData = new FormData(lotForm);
-
-    lotError.textContent = "";
-    lotError.classList.add("hidden");
+    if (button.disabled) return;
+    entryFeedback.textContent = '';
+    entryFeedback.classList.add('hidden');
+    const productId = $('#add-lot-product-id').value;
+    const data = new FormData(lotForm);
+    lotError.textContent = '';
+    lotError.classList.add('hidden');
+    lotForm.elements.expiry.removeAttribute('aria-invalid');
     button.disabled = true;
-
+    let result;
     try {
-      const result = await api(
-        `/api/produtos/${productId}/lotes`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            lot: formData.get("lot").trim(),
-            quantity: Number(formData.get("quantity")),
-            expiry: formData.get("expiry"),
-            cost: formData.get("cost")
-          })
-        }
-      );
-
-      registeredItems = await api("/api/produtos");
-      render();
-      closeLotModal();
-
-      showToast(
-        result.mensagem || "Lote adicionado com sucesso!",
-        "sucesso"
-      );
-
+      result = await api(`/api/produtos/${productId}/lotes`, {method: 'POST', body: JSON.stringify({
+        lot: data.get('lot').trim(), quantity: Number(data.get('quantity')),
+        expiry: data.get('expiry'), cost: data.get('cost'),
+      })});
     } catch (error) {
       lotError.textContent = error.message;
-      lotError.classList.remove("hidden");
-    } finally {
+      lotError.classList.remove('hidden');
+      if (error.field === 'expiry') {
+        lotForm.elements.expiry.setAttribute('aria-invalid', 'true');
+        lotForm.elements.expiry.focus();
+      }
       button.disabled = false;
+      return;
     }
+    closeLotModal();
+    await refreshAfterEntry(result.mensagem || 'Entrada de estoque registrada com sucesso!');
+    // A recarga substitui as linhas e pode retirar o produto do filtro "sem lotes".
+    (document.querySelector(`.add-lot-btn[data-product-id="${Number(productId)}"]`) || $('#product-search')).focus();
+    button.disabled = false;
   });
 
   render();
 }
-function initExpiry() {
-  const params = new URLSearchParams(location.search);
-  if (params.get("filtro") === "vencidos") $("#expiry-filter").value = "vencidos";
-  const render = () => {
-    const items = getItems().filter(i => i.quantity > 0);
-    const q = $("#expiry-search").value.toLowerCase();
-    const filter = $("#expiry-filter").value;
-    const filtered = items
-      .filter((i) => {
-        const d = daysUntil(i.expiry);
-        const matchesQ = i.name.toLowerCase().includes(q) || i.lot.toLowerCase().includes(q);
-        let matches = true;
-        if (filter === "vencidos") matches = d < 0;
-        else if (filter === "7") matches = d >= 0 && d <= 7;
-        else if (filter === "15") matches = d >= 0 && d <= 15;
-        else if (filter === "30") matches = d >= 0 && d <= 30;
-        return matchesQ && matches;
-      })
-      .sort((a, b) => a.expiry.localeCompare(b.expiry));
-    $("#expiry-table").innerHTML = filtered.map((i) => itemRow(i, "expiry")).join("");
-    $("#expiry-empty").classList.toggle("hidden", filtered.length > 0);
-    const all = getItems().filter(i => i.quantity > 0);
-    const exp = all.filter((i) => daysUntil(i.expiry) < 0);
-    const week = all.filter((i) => daysUntil(i.expiry) >= 0 && daysUntil(i.expiry) <= 7);
-    const fortnight = all.filter((i) => daysUntil(i.expiry) > 7 && daysUntil(i.expiry) <= 15);
-    const risk = all
-      .filter((i) => daysUntil(i.expiry) >= 0 && daysUntil(i.expiry) <= 15)
-      .reduce((s, i) => s + i.quantity * Number(i.cost), 0);
-    $("#expired-count").textContent = exp.length;
-    $("#week-count").textContent = week.length;
-    $("#fortnight-count").textContent = fortnight.length;
-    $("#expiry-value").textContent = money(risk);
-  };
-  $("#expiry-search").addEventListener("input", render);
-  $("#expiry-filter").addEventListener("change", render);
-  render();
-}
-
 let toastTimer;
+
+// Mantém a navegação por Tab no diálogo aberto, inclusive nos extremos.
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Tab') return;
+  const modal = document.querySelector('.modal-backdrop:not(.hidden)');
+  if (!modal) return;
+  const controls = [...modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])')]
+    .filter(control => control.getClientRects().length);
+  const first = controls[0], last = controls[controls.length - 1];
+  if (!first) return;
+  if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+    event.preventDefault(); last.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+    event.preventDefault(); first.focus();
+  }
+});
 
 function showToast(msg, tipo = "sucesso") {
   let el = document.querySelector("#toast");
@@ -324,41 +382,72 @@ function showToast(msg, tipo = "sucesso") {
 document.addEventListener("DOMContentLoaded", async () => {
   const page = document.body.dataset.page;
   try {
-  if (['dashboard','produtos','validade'].includes(page)) {
+  if (['dashboard','produtos'].includes(page)) {
     const state = document.querySelector('.status-pill');
     if (state) state.textContent = 'Carregando registros…';
-    registeredItems = await api('/api/produtos');
-    if (state) state.textContent = registeredItems.length ? 'Registros carregados' : 'Nenhum lote cadastrado';
-    if (page === 'dashboard' && registeredItems.length) {
-      document.querySelector('.welcome-card h2').textContent = 'Acompanhe seu estoque.';
-      document.querySelector('.welcome-card p').textContent = 'Consulte os lotes e priorize os próximos vencimentos.';
-    }
+    await loadStock();
+    if (state) state.textContent = registeredProducts.length ? 'Registros carregados' : 'Nenhum produto cadastrado';
   }
   if (page === "dashboard") initDashboard();
   if (page === "produtos") initProducts();
-  if (page === "validade") initExpiry();
   if (page === 'confirmacao-baixa') {
     const form = document.querySelector('.confirmation-form');
     const quantity = $('#discard-quantity');
     const cost = Number(form.dataset.cost);
     const operationKey = crypto.randomUUID();
-    quantity.addEventListener('input', () => { $('#discard-value').textContent = quantity.checkValidity() ? money(Number(quantity.value) * cost) : '—'; });
+    const summary = $('#discard-summary');
+    const errorMessage = $('#discard-error');
+    let submitting = false;
+    const updateSummary = () => {
+      const valid = !quantity.disabled && quantity.checkValidity();
+      const amount = Number(quantity.value);
+      $('#discard-value').textContent = valid ? money(amount * cost) : '—';
+      summary.textContent = valid
+        ? `Você vai retirar ${amount} ${amount === 1 ? 'unidade' : 'unidades'} deste lote.`
+        : quantity.disabled ? 'Este lote não possui unidades disponíveis para retirada.'
+        : 'Informe uma quantidade válida para conferir a retirada.';
+    };
+    quantity.addEventListener('input', updateSummary);
+    // Atualiza também valores restaurados pelo navegador ao voltar à página.
+    window.addEventListener('pageshow', updateSummary);
     form.addEventListener('submit', async e => {
       e.preventDefault();
+      if (submitting || quantity.disabled || !form.reportValidity()) return;
       const button = form.querySelector('button[type="submit"]');
+      submitting = true;
+      errorMessage.textContent = '';
       button.disabled = true;
+      button.textContent = 'Registrando baixa…';
+      form.setAttribute('aria-busy', 'true');
+      let result;
       try {
         const body = Object.fromEntries(new FormData(form)); body.operation_key = operationKey;
-        await api(`/api/lotes/${form.dataset.lot}/baixas`, {method:'POST', body:JSON.stringify(body)});
-        location.href = `/lote/${form.dataset.lot}`;
-      } catch (error) { showToast(error.message, "erro"); button.disabled = false; }
+        result = await api(`/api/lotes/${form.dataset.lot}/baixas`, {method:'POST', body:JSON.stringify(body)});
+      } catch (error) {
+        errorMessage.textContent = error.message;
+        submitting = false;
+        button.disabled = false;
+        button.textContent = 'Confirmar baixa';
+        form.removeAttribute('aria-busy');
+        return;
+      }
+      summary.textContent = result.mensagem || 'Baixa registrada com sucesso.';
+      button.textContent = 'Baixa registrada';
+      form.removeAttribute('aria-busy');
+      location.href = `/lote/${form.dataset.lot}` + (form.dataset.return ? `?${new URLSearchParams({retorno: form.dataset.return})}` : '');
     });
   }
   } catch (error) {
     const state = document.querySelector('.status-pill');
     if (state) state.textContent = 'Não foi possível carregar';
     showToast(error.message, "erro");
-    const target = $('#products-empty') || $('#expiry-empty');
+    if (page === 'dashboard') {
+      $('#dashboard-expiring').innerHTML = '<tr><td colspan="5">Não foi possível carregar os lotes. Atualize a página para tentar novamente.</td></tr>';
+      $('#distribution-content').setAttribute('aria-busy', 'false');
+      $('#distribution-message').textContent = 'Distribuição indisponível. Atualize a página para tentar novamente.';
+    }
+    if (page === 'produtos') $('#inventory-filter-summary').textContent = 'Consulta indisponível.';
+    const target = $('#products-empty');
     if (target) { target.textContent = 'Não foi possível carregar os registros. Atualize a página para tentar novamente.'; target.classList.remove('hidden'); }
   }
 });
@@ -385,4 +474,8 @@ document.querySelectorAll(".toggle-senha").forEach(botao => {
             String(mostrar)
         );
     });
+});
+
+window.addEventListener('pageshow', event => {
+  if (event.persisted && ['dashboard', 'produtos'].includes(document.body.dataset.page)) location.reload();
 });

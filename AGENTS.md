@@ -516,3 +516,84 @@ ou as permissões do agente. Todas as restrições de
 segurança, acesso ao banco e proteção do projeto original
 permanecem vigentes. Qualquer autorização adicional deve
 respeitar os limites e as proibições deste documento.
+
+## 17. Protocolo de autorização e eficiência operacional
+
+Este protocolo complementa as regras existentes, sem substituir
+as permissões técnicas do sandbox nem conceder autorização automática.
+As restrições de segurança e isolamento permanecem vigentes.
+Operações proibidas neste ambiente continuam proibidas, mesmo quando
+citadas no nível vermelho; sua classificação não concede exceções.
+Para as operações do nível amarelo, exigir aprovação pontual antes
+da execução, inclusive quando previstas genericamente na seção 6.1.
+
+### 17.1. Nível verde — Operações rotineiras
+
+- Leitura de arquivos não sensíveis.
+- Consultas ao Git sem alteração de estado.
+- Busca no código e verificação de sintaxe.
+- Consulta à documentação pública sem envio de dados do projeto.
+
+Executar dentro das permissões disponíveis, sem solicitar
+confirmações conversacionais redundantes.
+
+### 17.2. Nível amarelo — Aprovação pontual
+
+- Diagnóstico pelo _try_db.py.
+- Testes de integração pelo test_mvp.py.
+- Testes locais de navegador em tests/*.cjs.
+- Servidores temporários de preview.
+- Instalação previamente justificada de dependências.
+- Staging seletivo e commits locais autorizados.
+
+Antes de solicitar aprovação, confirmar o escopo e revisar
+alterações relevantes nos scripts.
+
+Testes de integração devem utilizar exclusivamente
+valida_estoque_agente, com o usuário valida_agente_000777,
+dados de teste e rollback. Preservar as conexões centralizadas
+no db.py e suas validações.
+
+Testes de navegador devem utilizar fixtures locais, sem
+PostgreSQL ou serviços externos, salvo autorização específica
+que respeite as proibições deste documento.
+
+### 17.3. Nível vermelho — Autorização específica
+
+- Migrações e alterações estruturais do banco.
+- Operações destrutivas.
+- Alterações de credenciais, permissões ou isolamento.
+- Acesso aos bancos original e manual.
+- Configuração de remotos, push e deploy.
+- Envio de dados ou mensagens para serviços externos.
+- Ampliação das permissões do sandbox.
+
+A referência aos bancos original e manual não autoriza seu acesso.
+O único banco autorizado permanece valida_estoque_agente,
+conforme a seção 4. Preservar todas as proibições das seções 5 e 6.3.
+
+### 17.4. Eficiência operacional
+
+- Evitar repetir diagnósticos sem mudança relevante no ambiente.
+- Agrupar testes relacionados quando for seguro.
+- Executar testes específicos para investigar falhas pontuais.
+- Não repetir suítes completas desnecessariamente.
+- Após duas tentativas frustradas pelo mesmo problema, reavaliar
+  a estratégia e documentar o bloqueio caso persista.
+- Não ampliar o escopo da tarefa para corrigir problemas
+  preexistentes não relacionados.
+- Preservar alterações manuais do usuário.
+- Aguardar avaliação visual antes de versionar mudanças de interface.
+
+### 17.5. Formato das solicitações
+
+Informar concisamente:
+
+1. Nível de risco.
+2. Finalidade e comando.
+3. Recursos acessados.
+4. Possíveis gravações ou comunicação externa.
+5. Alterações relevantes no script desde a última aprovação.
+
+Este protocolo não substitui as permissões técnicas do sandbox
+nem concede autorização automática.

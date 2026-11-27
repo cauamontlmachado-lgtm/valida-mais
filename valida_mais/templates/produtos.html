@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Valida+ | Produtos e lotes</title>
+    <title>Valida+ | Inventário</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}" />
 
     <script src="{{ url_for('static', filename='app.js') }}" defer></script>
   <meta name="csrf-token" content="{{ csrf_token() }}"></head>
-  <body data-page="produtos">
+  <body data-page="produtos" data-today="{{ reference_date }}">
     <div class="app-shell">
       <aside class="sidebar">
         <a class="brand" href="/painel"
@@ -18,8 +18,7 @@
         <div class="nav-label">MENU PRINCIPAL</div>
         <nav class="nav">
           <a class="nav-link" href="/painel"><span>▦</span> Visão geral</a
-          ><a class="nav-link active" href="/produtos"><span>▤</span> Produtos e lotes</a
-          ><a class="nav-link" href="/validade"><span>◷</span> Validades</a>
+          ><a class="nav-link active" href="/produtos"><span>▤</span> Inventário</a>
         </nav>
         <div class="sidebar-bottom">
           <div class="store-avatar">+</div>
@@ -29,10 +28,9 @@
       <main class="main-content">
         <header class="topbar">
           <div>
-            <span class="eyebrow">ESTOQUE / CADASTRO</span>
-            <h1>Produtos e lotes</h1>
+            <h1>Inventário de produtos e lotes</h1>
             <p class="page-subtitle">
-              Organize suas mercadorias e acompanhe cada data de vencimento.
+              Consulte a validade e o saldo de cada lote e registre suas movimentações.
             </p>
           </div>
           <div class="top-actions">
@@ -41,17 +39,20 @@
           </div>
         </header>
         <section class="page-toolbar">
+          <div class="inventory-search">
+            <label for="product-search">Buscar por produto, código de barras ou lote</label>
           <div class="search-box">
             <span>⌕</span
             ><input
               id="product-search"
               type="search"
-              placeholder="Buscar por produto ou código..."
-              aria-label="Buscar produtos"
+              placeholder="Digite o nome, código ou lote"
             />
           </div>
-          <button class="btn btn-primary" id="open-form"><span>＋</span> Cadastrar produto</button>
+          </div>
+          <button class="btn btn-primary" id="open-form"><span aria-hidden="true">＋</span> Cadastrar produto</button>
         </section>
+        <p id="entry-feedback" class="form-note hidden" role="status" aria-atomic="true"></p>
         <section class="stats-strip">
           <div><span>Produtos cadastrados</span><strong id="product-count">—</strong></div>
           <div><span>Lotes registrados</span><strong id="lot-count">—</strong></div>
@@ -60,10 +61,13 @@
         <section class="panel">
           <div class="panel-heading">
             <div>
-              <h3>Inventário</h3>
-              <p>O mesmo produto pode ter vários lotes e datas de validade.</p>
+              <h2>Produtos e lotes do estoque</h2>
+              <p>Lotes por validade, seguidos dos produtos sem lotes. Lotes zerados continuam consultáveis.</p>
             </div>
-            <select id="category-filter" class="select-control" aria-label="Filtrar por categoria">
+          </div>
+          <div class="inventory-filters">
+            <label for="category-filter">Categoria
+            <select id="category-filter" class="select-control">
               <option value="">Todas as categorias</option>
               <option>Mercearia</option>
               <option>Laticínios</option>
@@ -71,17 +75,43 @@
               <option>Padaria</option>
               <option>Higiene</option>
             </select>
+            </label>
+            <label for="inventory-expiry-filter">Validade
+              <select id="inventory-expiry-filter" class="select-control">
+                <option value="">Todas as validades</option>
+                <option value="atencao">Vencidos e até 15 dias</option>
+                <option value="vencidos">Vencidos</option>
+                <option value="7">De hoje a 7 dias</option>
+                <option value="8-15">De 8 a 15 dias</option>
+                <option value="15">De hoje a 15 dias</option>
+                <option value="30">De hoje a 30 dias</option>
+                <option value="mais15">Acima de 15 dias</option>
+              </select>
+            </label>
+            <label for="inventory-stock-filter">Saldo
+              <select id="inventory-stock-filter" class="select-control">
+                <option value="">Todos os saldos</option>
+                <option value="com-saldo">Com saldo</option>
+                <option value="zerado">Lotes com saldo zero</option>
+                <option value="sem-lotes">Produtos sem lotes</option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-outline" id="clear-filters">Limpar filtros</button>
           </div>
+          <p class="inventory-filter-summary" id="inventory-filter-summary" role="status" aria-atomic="true">Carregando lotes…</p>
           
 <div class="table-wrap">
-  <table class="inventory-table">
+  <table class="inventory-table operational-table">
+    <caption class="sr-only">Inventário por lote, validade e saldo disponível</caption>
     <thead>
       <tr>
-        <th>Produto / Lote</th>
-        <th>Categoria</th>
-        <th>Estoque</th>
-        <th>Validade</th>
-        <th>Ações</th>
+        <th scope="col">Produto / lote</th>
+        <th scope="col">Categoria</th>
+        <th scope="col">Validade</th>
+        <th scope="col">Saldo</th>
+        <th scope="col">Situação / prazo</th>
+        <th scope="col">Valor em estoque</th>
+        <th scope="col">Ações</th>
       </tr>
     </thead>
     <tbody id="products-table"></tbody>
@@ -89,8 +119,9 @@
 </div>
 
           <div class="empty-state hidden" id="products-empty">
-            Nenhum produto encontrado com esses filtros.
+            Nenhum produto ou lote encontrado com esses filtros.
           </div>
+          <p class="panel-footnote">Valor em estoque = saldo × custo unitário do lote. Retire os itens vencidos da área de venda.</p>
         </section>
         <div
           class="modal-backdrop hidden"
@@ -135,7 +166,7 @@
                     min="1"
                     required
                     placeholder="Informe a quantidade" /></label
-                ><label>Data de validade<input name="expiry" type="date" required /></label
+                ><label>Data de validade<input name="expiry" type="date" min="{{ reference_date }}" required /></label
                 ><label
                   >Custo unitário (R$)<input
                     name="cost"
@@ -148,7 +179,7 @@
               </div>
               <p id="product-form-error" class="form-error hidden" role="alert"></p>
               <div class="form-note">
-                Cada lote deve ter sua própria data de validade. Confira os dados antes de salvar.
+                A validade do novo lote pode ser hoje ou uma data futura. Confira os dados antes de salvar.
               </div>
               <div class="modal-actions">
                 <button type="button" class="btn btn-outline" id="cancel-form">Cancelar</button
@@ -213,6 +244,7 @@
           <input
             name="expiry"
             type="date"
+            min="{{ reference_date }}"
             required
           >
         </label>

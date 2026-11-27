@@ -10,6 +10,7 @@ from functools import wraps
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from uuid import UUID
+from urllib.parse import parse_qsl, urlencode, urlsplit
 import psycopg2
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -117,6 +118,16 @@ def integer(value):
     return int(value)
 
 
+def new_lot_expiry(value):
+    try:
+        expiry = date.fromisoformat(str(value))
+    except ValueError:
+        raise ValueError('Informe uma data de validade válida.') from None
+    if expiry < today_local():
+        raise ValueError('A validade do novo lote deve ser hoje ou uma data futura.')
+    return expiry
+
+
 @app.route('/sobre-nos')
 @app.route('/')
 def sobre_nos():
@@ -128,7 +139,21 @@ def sobre_nos():
 @app.route('/painel')
 @login_required
 def index():
-    return render_template('index_1.html')
+    with get_cursor() as cur:
+        cur.execute('''
+            SELECT b.id, b.lote_id, b.quantidade, b.motivo, b.criado_em,
+                   p.nome AS produto, l.numero_lote, u.nome AS responsavel
+            FROM baixas_estoque b
+            JOIN lotes l ON l.id = b.lote_id
+            JOIN produtos p ON p.id = l.produto_id
+            LEFT JOIN usuarios u ON u.id = b.usuario_id
+            WHERE p.estabelecimento_id = %s
+            ORDER BY b.criado_em DESC, b.id DESC
+            LIMIT 5
+        ''', (g.user['estabelecimento_id'],))
+        recent_history = cur.fetchall()
+    return render_template('index_1.html', recent_history=recent_history,
+                           reference_date=today_local().isoformat(), local_tz=LOCAL_TZ)
 
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -253,14 +278,45 @@ def redefinir_senha(token):
 @app.route('/produtos.html')
 @login_required
 def produtos():
-    return render_template('produtos.html')
+    return render_template('produtos.html', reference_date=today_local().isoformat())
+
+
+def inventory_query(values):
+    """Parâmetros locais de consulta; nunca são usados como autoridade de acesso."""
+    result = {}
+    for key, limit in (('q', 150), ('categoria', 80)):
+        value = values.get(key, '').strip()[:limit]
+        if value:
+            result[key] = value
+    for key, allowed in (
+        ('filtro', {'vencidos', '7', '8-15', '15', '30', 'mais15', 'atencao'}),
+        ('saldo', {'com-saldo', 'zerado', 'sem-lotes'}),
+        ('ordenar', {'validade'}),
+    ):
+        if values.get(key) in allowed:
+            result[key] = values[key]
+    return result
+
+
+def inventory_return():
+    """Aceita somente retorno ao inventário local, com parâmetros conhecidos."""
+    try:
+        target = urlsplit(request.args.get('retorno', ''))
+    except ValueError:
+        return None
+    if target.scheme or target.netloc or target.path != '/produtos' or target.fragment:
+        return None
+    query = urlencode(inventory_query(dict(parse_qsl(target.query))))
+    return '/produtos' + ('?' + query if query else '')
 
 
 @app.route('/validade')
 @app.route('/validade.html')
 @login_required
 def validade():
-    return render_template('validade.html')
+    query = inventory_query(request.args)
+    query.update(saldo='com-saldo', ordenar='validade')
+    return redirect('/produtos?' + urlencode(query))
 LOT_SQL = '''SELECT l.id,p.id AS product_id,p.nome AS name,p.codigo_barras AS barcode,
     p.categoria AS category,l.numero_lote AS lot,l.quantidade_atual AS quantity,
     l.data_validade::text AS expiry,l.custo_unitario AS cost,l.criado_em AS created
@@ -286,7 +342,9 @@ def detalhes_lote(lote_id):
     with get_cursor() as cur:
         cur.execute('SELECT b.quantidade,b.motivo,b.observacao,b.criado_em,u.nome AS responsavel FROM baixas_estoque b LEFT JOIN usuarios u ON u.id=b.usuario_id WHERE b.lote_id=%s ORDER BY b.criado_em DESC', (lote_id,))
         history = cur.fetchall()
-    return render_template('detalhes_lote.html', lot=lot, history=history, days=(date.fromisoformat(lot['expiry'])-today_local()).days)
+    return render_template('detalhes_lote.html', lot=lot, history=history,
+                           days=(date.fromisoformat(lot['expiry'])-today_local()).days,
+                           inventory_return=inventory_return())
 
 
 @app.route('/baixa/<int:lote_id>')
@@ -295,7 +353,21 @@ def detalhes_lote(lote_id):
 def confirmacao_baixa(lote_id):
     if lote_id is None:
         return redirect(url_for('produtos'))
-    return render_template('confirmacao_baixa.html', lot=get_lot(lote_id))
+    lot = get_lot(lote_id)
+    return render_template('confirmacao_baixa.html', lot=lot,
+                           days=(date.fromisoformat(lot['expiry'])-today_local()).days,
+                           inventory_return=inventory_return())
+
+
+@app.get('/api/catalogo')
+@login_required
+def api_catalogo():
+    with get_cursor() as cur:
+        cur.execute('''SELECT id, nome AS name, codigo_barras AS barcode,
+                             categoria AS category, ativo AS active
+                      FROM produtos WHERE estabelecimento_id = %s
+                      ORDER BY nome, id''', (g.user['estabelecimento_id'],))
+        return jsonify(cur.fetchall())
 
 
 @app.route('/api/produtos', methods=['GET','POST'])
@@ -310,7 +382,10 @@ def api_produtos():
         try:
             name, barcode, category, lot = (text(data,'name',150), text(data,'barcode',50,False), text(data,'category',80), text(data,'lot',80))
             quantity = integer(data.get('quantity'))
-            expiry = date.fromisoformat(str(data.get('expiry','')))
+            try:
+                expiry = new_lot_expiry(data.get('expiry', ''))
+            except ValueError as exc:
+                return jsonify(erro=str(exc), campo='expiry'), 400
             cost = Decimal(str(data.get('cost','')))
             if not cost.is_finite() or cost < 0 or cost >= Decimal('10000000000') or cost != cost.quantize(Decimal('.01')):
                 raise ValueError('Informe um custo válido com até duas casas decimais.')
@@ -349,7 +424,7 @@ def api_produtos():
                     product_id = cur.fetchone()['id']
                 cur.execute('INSERT INTO lotes (produto_id,numero_lote,quantidade_inicial,quantidade_atual,custo_unitario,data_validade) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id', (product_id,lot,quantity,quantity,cost,expiry))
                 lote_id = cur.fetchone()['id']
-            return jsonify(id=lote_id), 201
+            return jsonify(id=lote_id, mensagem='Entrada de estoque registrada com sucesso!'), 201
         except (ValueError, InvalidOperation) as exc:
             return jsonify(erro=str(exc) if isinstance(exc,ValueError) else 'Informe um custo válido.'), 400
         except psycopg2.IntegrityError:
@@ -370,7 +445,10 @@ def adicionar_lote_produto(produto_id):
     try:
         numero_lote = text(dados, 'lot', 80)
         quantidade = integer(dados.get('quantity'))
-        validade = date.fromisoformat(str(dados.get('expiry', '')))
+        try:
+            validade = new_lot_expiry(dados.get('expiry', ''))
+        except ValueError as exc:
+            return jsonify(erro=str(exc), campo='expiry'), 400
         custo = Decimal(str(dados.get('cost', '')))
 
         if (not custo.is_finite() or custo < 0
@@ -474,6 +552,7 @@ def api_baixar_lote(lote_id):
             (lote_id, operation)
         )
         if cur.fetchone():
+            flash('Baixa já registrada.', 'sucesso')
             return jsonify(mensagem='Baixa já registrada.'), 200
         if quantity > lot['quantidade_atual']:
             return jsonify(erro='A quantidade excede o saldo disponível.'), 400
@@ -491,6 +570,7 @@ def api_baixar_lote(lote_id):
             'atualizado_em = CURRENT_TIMESTAMP WHERE id = %s',
             (quantity, lote_id)
         )
+    flash('Baixa registrada com sucesso.', 'sucesso')
     return jsonify(mensagem='Baixa registrada com sucesso.'), 200
 
 

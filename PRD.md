@@ -1,8 +1,8 @@
 # PRD — Valida+
 
-> **Versão:** 1.1 | **Data:** 25/11/2026
+> **Versão:** 1.3 | **Data:** 27/11/2026
 >
-> **Estado:** revisão de consistência documental; decisões de produto aprovadas preservadas
+> **Estado:** correções operacionais de entrada, catálogo e feedback implementadas localmente; validação manual do responsável pendente
 >
 > **Produto:** Valida+ | **Plataforma:** aplicação web responsiva
 >
@@ -74,7 +74,7 @@ As 15 verificações automatizadas de integração anteriormente aprovadas e os 
 
 ### 5.2. MVP existente (a preservar)
 
-Cadastro de estabelecimento e responsável, login/logout, recuperação de senha com token, produtos com múltiplos lotes, entrada de estoque, inventário e filtros, painel de validade, central de validades, detalhes de lote, baixas parciais/totais e histórico. Alteração de validade e exclusão de lote existem por API, sem controles de interface identificados no levantamento. Os indicadores visuais de vencimento não equivalem a notificações persistentes já implementadas.
+Cadastro de estabelecimento e responsável, login/logout, recuperação de senha com token, produtos com múltiplos lotes, entrada de estoque, inventário com filtros de validade, painel operacional, detalhes de lote, baixas parciais/totais e histórico. Alteração de validade e exclusão de lote existem por API, sem controles de interface identificados no levantamento. Os indicadores visuais de vencimento não equivalem a notificações persistentes já implementadas.
 
 O envio real de recuperação de senha é proibido operacionalmente pelo AGENTS.md e está tecnicamente bloqueado nesta cópia: `send_reset()` lança `smtplib.SMTPException` antes de estabelecer conexão, mesmo com configuração SMTP completa. A URL padrão de recuperação nessa função foi corrigida para `http://127.0.0.1:5001`, alinhada ao inicializador principal. Testes continuam utilizando simulação, sem envio real. Em 26/11/2026, a suíte de integração passou com **16/16 testes** no banco autorizado, incluindo `test_recovery_blocks_smtp_with_complete_configuration`: a rota chama o `send_reset()` real com configuração fictícia completa, retorna 503 e não aciona os construtores `SMTP` ou `SMTP_SSL`. A correção da porta foi constatada por leitura do código; o teste não exerce geração de link nem entrega de e-mail, que permanecem bloqueadas nesta cópia.
 
@@ -86,9 +86,9 @@ O envio real de recuperação de senha é proibido operacionalmente pelo AGENTS.
 | D-02 | Registrar vendas por lote e reduzir automaticamente o saldo | Planejado |
 | D-03 | Aplicar descontos por produto, não por lote | Planejado |
 | D-04 | Alertas pelo sistema, e-mail e WhatsApp | Parcial: indicadores visuais existentes; notificações persistentes no sistema, e-mail e WhatsApp planejadas |
-| D-05 | Manter produtos sem lotes visíveis no inventário | Planejado |
+| D-05 | Manter produtos sem lotes visíveis no inventário | Existente: catálogo separado e entrada direta pelo produto |
 | D-06 | Categorias padrão com possibilidade de personalização | Parcial: categorias fixas na interface, texto livre no backend |
-| D-07 | Não permitir cadastro de lotes já vencidos | Planejado: o backend atualmente aceita datas passadas |
+| D-07 | Não permitir cadastro de lotes já vencidos | Existente: ambas as entradas rejeitam datas anteriores a hoje em São Paulo |
 | D-08 | Somente o responsável pode alterar validade ou excluir lotes, com histórico | Parcial: APIs existentes, sem a autorização por perfil e auditoria requeridas |
 
 D-07 trata de novos cadastros de lotes, não de apagar ou ocultar lotes que venceram após serem cadastrados. D-08 não elimina as proteções atuais contra exclusão de lotes com movimentações.
@@ -125,15 +125,15 @@ Permitir cadastrar o primeiro lote e associar novos lotes ao produto existente.
 
 **Aceitação da base atual:** lote pertence ao produto correto do estabelecimento; número de lote repetido para o mesmo produto é rejeitado; quantidade é inteira positiva; custo é válido e não negativo; saldo inicial corresponde à quantidade informada; dados históricos não são apagados.
 
-**Aceitação de evolução e adequações pendentes:** rejeitar data anterior ao dia atual no backend em todas as rotas de entrada (D-07/RF-14); distinguir confirmação da gravação de eventual falha de atualização da tela. No fluxo por ID, a gravação e a recarga ainda compartilham o tratamento de erro. Adaptar fixtures e controlar datas conforme §8.3.
+**Adequações entregues em 27/11/2026:** ambas as rotas validam a data do novo lote contra `today_local()` antes de gravar, permitindo hoje e datas futuras. Os formulários também possuem data mínima. Nas duas entradas, confirmação da gravação e recarga são tratadas separadamente: a operação confirmada fecha e limpa o formulário e mantém mensagem persistente; falha posterior de consulta indica listagem desatualizada e orienta não repetir a entrada. As fixtures usam data válida e avanço controlado do relógio para testar vencimento posterior. A uniformização de duplicidades entre entradas permanece em DP-05.
 
-### RF-05 — Inventário e busca [Parcial]
+### RF-05 — Inventário e busca [Existente; visibilidade sem lotes entregue]
 
 Consultar produtos e respectivos lotes, inclusive produtos sem lotes (D-05).
 
 **Aceitação da base atual:** buscar por nome e código de barras e, quando houver lote, por número; filtrar por categoria; adicionar novo lote diretamente a produto já exibido; indicadores não contam um produto mais de uma vez quando a métrica é de produtos distintos.
 
-**Aceitação de evolução:** produto sem lote permanece visível, com indicação de ausência de lote e saldo zero; usuário autorizado pode adicionar novo lote diretamente a esse produto (D-05). A listagem atual depende dos lotes e precisa ser adaptada para atender a esse critério.
+**Entrega em 27/11/2026:** `GET /api/catalogo` consulta produtos do estabelecimento, incluindo os sem lotes. Os contratos de `GET /api/produtos` e `/api/lotes` continuam retornando lotes. O Inventário combina os dados sem criar lotes fictícios: produto sem lote tem saldo zero agregado, validade não aplicável e botão de entrada quando ativo; lote zerado conserva número, validade e histórico, sem nova baixa. Busca e categoria abrangem ambos; filtros de validade só se aplicam a lotes; “Produtos sem lotes” e “Lotes com saldo zero” são recortes distintos. O indicador “Produtos cadastrados” conta IDs do catálogo, com ou sem lotes, sem duplicar por lote. A regra de produto inativo não foi alterada.
 
 ### RF-06 — Painel de estoque e prioridades [Existente]
 
@@ -141,13 +141,15 @@ Exibir resumo do estoque, lotes prioritários e valores em risco, com títulos c
 
 **Aceitação da base atual:** distinguir métricas de produtos, lotes e unidades; os indicadores refletem entradas e baixas após atualização dos dados; a fórmula de valor em risco é documentada e não é alterada sem decisão de produto (DP-04).
 
-**Adequações pendentes:** o indicador atualmente denominado “Produtos vencidos” conta lotes. Contar produtos distintos ou renomear para “Lotes vencidos”, conforme DP-03; não considerar esse critério atendido antes da decisão e da validação correspondente.
+**Reorganização aprovada em 26/11/2026:** usar “Lotes vencidos” e preservar a contagem de lotes. O primeiro indicador passa temporariamente a “Produtos com lotes”, preservando produtos distintos presentes nos lotes retornados, inclusive zerados. A fórmula de valor em risco permanece de hoje a 15 dias, sem vencidos. O painel reúne banner e coroa lado a lado (aproximadamente 60/40), quatro indicadores abaixo, prioridades e baixas recentes em largura integral; em telas menores, os componentes se empilham. A coroa usa as quatro faixas exclusivas de RN-05 e somente saldo positivo. O histórico mostra as cinco baixas mais recentes do estabelecimento, por data e ID decrescentes, inclusive de lotes já zerados, com acesso ao histórico do lote.
+
+**Atualização operacional em 27/11/2026:** o primeiro indicador passa a “Produtos cadastrados” e conta o catálogo completo do estabelecimento, com ou sem lotes. As fórmulas dos outros três indicadores e a composição visual do dashboard não foram alteradas.
 
 **Aceitação de evolução:** após a entrega de RF-15, os indicadores também refletem as vendas registradas, após atualização dos dados. Essa integração não existe no MVP atual.
 
-### RF-07 — Central de validades [Existente]
+### RF-07 — Consulta de validades no inventário [Existente; reorganização aprovada]
 
-Consultar e filtrar lotes conforme validade, saldo e prioridade, permitindo acesso a detalhes.
+Consultar e filtrar lotes conforme validade, saldo e prioridade, permitindo acesso a detalhes e à confirmação de baixa no próprio Inventário. A reorganização aprovada remove Validades da navegação principal; `/validade` e `/validade.html` continuam como redirecionamentos compatíveis. Busca por nome/código/lote, categoria, validade e saldo podem ser combinados, com contexto na URL. Os filtros de até 7/15/30 dias são cumulativos; o recorte 8–15 é exclusivo. Lotes zerados continuam consultáveis, sem ação de nova baixa. O valor por lote representa saldo × custo, e os indicadores gerais não são recalculados silenciosamente pelo recorte da busca.
 
 **Aceitação da base atual:** lotes com saldo positivo entram nos indicadores de atenção; faixas de validade seguem RN-05; filtros e cartões exibem intervalos com linguagem clara; lotes zerados não geram alerta visual de perda de estoque; usuário consegue acessar a identificação e validade do lote. Avaliar a compreensão dos intervalos pelo procedimento proposto em §10.1, sem presumir aprovação de usabilidade.
 
@@ -163,11 +165,13 @@ Exibir identificação do produto/lote, validade, quantidade, saldo e movimenta�
 
 Registrar baixas parciais ou totais por vencimento, avaria, perda ou outro motivo previsto, preservando o histórico.
 
-**Estado atual:** nome do produto, número do lote, validade, saldo e campo de quantidade já aparecem na confirmação de baixa (`valida_mais/templates/confirmacao_baixa.html`, linhas 5–8). O relato SUS fundamenta investigar a facilidade de localizar, ler e compreender esses dados; não comprova ausência dos campos na implementação atual.
+**Estado atual:** nome do produto, número do lote, validade, saldo e campo de quantidade aparecem na confirmação de baixa (`valida_mais/templates/confirmacao_baixa.html`). Em 26/11/2026, a apresentação passou a separar esses dados com rótulos e maior destaque, incluir a situação do vencimento nas faixas existentes e resumir a quantidade a retirar antes de confirmar. Inclui orientação dos campos, saldo zero, erro persistente e indicação de envio em andamento. O relato SUS fundamenta investigar a facilidade de localizar, ler e compreender esses dados; não comprova ausência dos campos na versão anterior.
 
 **Aceitação da base atual:** preservar esses dados antes da confirmação; rejeitar quantidade superior ao saldo ou inválida; aceitar motivo vencimento somente após a validade; gravar saldo e histórico atomicamente; repetição da mesma operação não gera dupla baixa; informar resultado claramente e permitir consultar o histórico. O alcance das chaves e o tratamento de conteúdo divergente permanecem em DP-12.
 
 **Avaliação de usabilidade pendente:** avaliar visibilidade, legibilidade e compreensão da validade, identificação do lote e saldo pelo procedimento proposto em §10.1. A presença dos campos não comprova eficácia na realização da tarefa.
+
+**Verificação técnica desta melhoria (26/11/2026):** integração 17/17 aprovada no banco autorizado, incluindo datas nos limites das faixas, confirmação de saldo zero e isolamento da página; regressão Playwright/Edge com fixtures aprovada para teclado/foco, limites, resumo, erro, envio simultâneo, tentativa seguinte, redirecionamento e refluxo/texto ampliado. Capturas desktop e celular revisadas. A auditoria global analisou 573 textos: cinco apontamentos na página Sobre nós, nenhum nesta confirmação. Não houve nova avaliação com pessoas ou comprovação de aumento do SUS. Comandos, condições e limites estão no README §8.
 
 **Aceitação de evolução:** quando RF-15 for entregue, vendas devem utilizar fluxo próprio, sem classificação como perdas.
 
@@ -203,13 +207,13 @@ Oferecer interface de alteração de validade e exclusão restrita de lotes, dis
 
 **Aceitação após integração de vendas:** também preservar lotes com histórico de venda quando RF-15 for entregue. Tratamento de correções históricas e estornos é DP-02.
 
-### RF-14 — Restringir entradas vencidas [Planejado] — D-07
+### RF-14 — Restringir entradas vencidas [Existente] — D-07
 
 Impedir cadastro de lote cuja validade seja anterior à data corrente do sistema.
 
 **Aceitação:** data de ontem é rejeitada no cadastro geral e na entrada por ID, inclusive por API; data de hoje é aceita como urgente, de acordo com RN-05; datas futuras válidas são aceitas; nenhum registro existente é excluído ou alterado por essa regra; informar o motivo da rejeição sem perder os dados válidos do formulário. A regra não define por si só se uma correção de validade histórica pode registrar data passada (DP-02).
 
-**Dependência de validação:** adaptar fixtures que hoje cadastram lotes já vencidos; controlar a data de referência em São Paulo para distinguir a rejeição de nova entrada vencida do estoque que venceu após uma entrada válida. Preservar a cobertura de baixa por vencimento. Ver §8.3.
+**Validação em 27/11/2026:** as fixtures foram adaptadas para entrada válida e avanço controlado da data. A integração cobre ontem rejeitado sem gravação parcial, hoje/amanhã aceitos em ambas as rotas, consulta do estoque vencido posteriormente e baixa após a validade. Nenhum lote existente foi saneado ou alterado para implantar a regra.
 
 ### RF-15 — Registro de vendas por lote [Planejado] — D-02
 
@@ -240,12 +244,12 @@ Permitir consultar quantidade vendida por dia, produto e lote, e a receita gerad
 | RN-03 | Base atual no modelo; visibilidade de produto sem lote depende de RF-05 | Produto pode possuir zero, um ou vários lotes; número de lote é único por produto, conforme esquema documentado. |
 | RN-04 | Base atual; extensão a vendas depende de RF-15 | Entradas e retiradas utilizam quantidades inteiras válidas; saldo nunca negativo ou superior ao saldo inicial do lote no modelo atual. Alterações futuras de modelo devem preservar a integridade. |
 | RN-05 | Base atual dos indicadores visuais; notificações dependem de RF-10 | Fuso de referência: America/Sao_Paulo. Data anterior a hoje: Vencido; hoje a 7 dias: Urgente; 8 a 15 dias: Próximo; acima de 15 dias: No prazo. Lotes sem saldo não entram nos indicadores de atenção de estoque. |
-| RN-06 | Bloqueio planejado em RF-14/D-07; consulta de vencidos existente | Não cadastrar novos lotes vencidos. Lotes que vencem depois da entrada continuam consultáveis. Hoje o cadastro ainda aceita datas passadas. |
+| RN-06 | Existente em RF-14/D-07 | Ambas as entradas rejeitam validade anterior a hoje em São Paulo. Lotes que vencem depois da entrada continuam consultáveis e sujeitos à baixa. |
 | RN-07 | Regra de baixa existente; fluxo de venda planejado em RF-15 | Baixa por vencimento é aceita somente após a data de validade. Vendas e perdas são movimentos distintos. |
 | RN-08 | Base atual para baixas; vendas planejadas em RF-15; semântica de reenvio pendente em DP-12 | Vendas e baixas vinculam-se ao lote efetivo; atualização de saldo e registro do movimento são atômicos e resistentes a reenvios. Não considerar a parte de vendas implementada nem a concorrência real comprovada pela suíte atual. |
 | RN-09 | Planejado em RF-15/16, com detalhes em DP-10 | Desconto é definido por produto; registrar valor efetivo na venda para preservar a receita histórica. |
 | RN-10 | Planejado em RF-11/13; APIs e proteção contra exclusão de lote movimentado existentes | Apenas responsável pode alterar validade ou excluir lotes, com auditoria. Movimentações históricas não devem ser apagadas por essas ações. A autorização por perfil e a auditoria ainda não estão implementadas. |
-| RN-11 | Evoluções planejadas em RF-12 e RF-05; categorias fixas da interface já existem | Categorias padrão podem coexistir com categorias próprias do estabelecimento; produtos sem lotes permanecem no inventário. Hoje o backend aceita texto livre e produtos sem lotes não aparecem na listagem. |
+| RN-11 | RF-05 existente; RF-12 planejado; categorias fixas da interface já existem | Categorias padrão podem coexistir com categorias próprias do estabelecimento; produtos sem lotes permanecem no inventário. O backend ainda aceita categoria em texto livre; a visibilidade de produtos sem lotes foi entregue em RF-05. |
 | RN-12 | Base atual; mudança depende de DP-04 | O valor em risco atual soma saldo × custo dos lotes de hoje a 15 dias, sem vencidos. Preservar até decisão explícita sobre a métrica (DP-04). |
 
 ## 8. Requisitos não funcionais
@@ -283,7 +287,7 @@ O desenho técnico necessário às fases 2–4 deve anteceder suas entregas. A a
 
 ### 8.3. Estratégia de validação a preparar
 
-**RF-14 e datas:** o auxiliar `create_lot()` de `tests/test_mvp.py` usa validade de ontem em vários cenários. Ao implementar o bloqueio aprovado, adaptar essas fixtures sem enfraquecer a regra: preparar entrada em data válida e avançar a referência de tempo para simular vencimento posterior, com relógio/data controlados nos testes. Usar America/Sao_Paulo como referência, evitando depender de `date.today()` do host. Cobrir ontem rejeitado, hoje aceito, amanhã aceito, as duas rotas de entrada e a preservação das baixas e do histórico de lotes que venceram depois da entrada. Não alterar relógio do sistema nem registros existentes para montar esses cenários.
+**RF-14 e datas:** o auxiliar `create_lot()` agora usa data válida e a suíte controla `today_local()`. Os testes de baixa avançam a referência de tempo, sem enfraquecer a regra: preparar entrada em data válida e avançar a referência de tempo para simular vencimento posterior, com relógio/data controlados nos testes. Usar America/Sao_Paulo como referência, evitando depender de `date.today()` do host. Cobrir ontem rejeitado, hoje aceito, amanhã aceito, as duas rotas de entrada e a preservação das baixas e do histórico de lotes que venceram depois da entrada. Não alterar relógio do sistema nem registros existentes para montar esses cenários.
 
 **RF-13 por etapa:** na fase 1, caracterizar as APIs atuais: autenticação/CSRF, propriedade do lote, data inválida, registro inexistente e restrições de exclusão por movimentações. Esses testes não aprovam o requisito futuro nem a ausência atual de perfis/auditoria. Na fase 2, após RF-11 e as demais dependências, verificar todos os critérios de evolução de RF-13, incluindo chamadas diretas de funcionário, confirmação em interface, auditoria independente e visibilidade do produto. Revalidar proteção de lotes com vendas após RF-15.
 
@@ -291,7 +295,7 @@ O desenho técnico necessário às fases 2–4 deve anteceder suas entregas. A a
 
 **Contraste e WCAG 2.2:** `tests/check_contrast.cjs` usa limiar uniforme de 4,5:1; não distingue texto grande, cujo critério aplicável pode ser 3:1, observadas as exceções de RNF-04. Seu cálculo tem limitações em gradientes e não avalia fotografias de fundo como imagens. O script bloqueia fontes externas, abre apenas o modal de cadastro de produto e verifica transbordamento móvel somente na página pública; não exercita explicitamente navegação por teclado. Registrar apontamentos como indícios, confirmar contexto e critério aplicável e complementar a avaliação manual. Ausência de apontamentos não comprova conformidade WCAG 2.2 AA nem aceitação de RNF-04/05.
 
-Esta estratégia é documental: nenhum teste foi executado nesta revisão. Nas futuras entregas, vincular cada cenário ao RF/RN/RNF correspondente e distinguir teste existente, resultado histórico e nova execução.
+A estratégia original era documental. As execuções posteriores e suas condições estão registradas no README, incluindo as correções operacionais de 27/11/2026. Vincular cada cenário ao RF/RN/RNF correspondente e distinguir cobertura, resultado histórico e nova execução.
 
 ## 9. Fluxos principais
 
@@ -299,7 +303,7 @@ Esta estratégia é documental: nenhum teste foi executado nesta revisão. Nas f
 |---|---|
 | Primeiro acesso (existente) | Sobre nós → criar conta → cadastro → painel |
 | Entrada (existente, com evolução) | Inventário → produto novo ou existente → informar lote, quantidade, validade e custo → validar → confirmar → visualizar saldo |
-| Acompanhar validade (existente) | Painel/central → filtrar urgência → identificar produto e lote → consultar detalhes |
+| Acompanhar validade (existente) | Visão geral → Inventário filtrado → identificar produto, lote, validade e saldo → consultar detalhes ou registrar baixa |
 | Baixa (melhoria de usabilidade) | Selecionar lote → conferir validade e saldo → quantidade, motivo e observação → confirmar → histórico |
 | Venda (planejado) | Selecionar produto → selecionar lote efetivo → quantidade e valor efetivo → confirmar → atualizar saldo e consultar registro |
 | Promoção (planejado) | Selecionar produto → definir desconto → revisar → confirmar → consultar desconto aplicável |
@@ -345,7 +349,7 @@ Prioridade proposta (MoSCoW): **Must** = indispensável à fase; **Should** = im
 | 1 — Consolidar MVP | Avaliar e melhorar visibilidade, legibilidade e compreensão da validade já exibida na baixa; contraste, teclado e modais | Must | RF-09, RNF-04/05; evidências SUS e protocolo proposto em §10.1 |
 | 1 | Corrigir confirmação de entrada e investigar duplicidade entre rotas | Must | RF-03/04, DP-05 |
 | 1 | Testar comportamento atual das APIs de entrada, alteração, exclusão e isolamento; investigar idempotência e concorrência | Must | RF-04/09/13, RNF-03, DP-12; caracterização em §8.3, sem aceitação completa de RF-13 |
-| 1 | Exibir produtos sem lotes; bloquear entrada vencida | Must | RF-05/14; adaptar fixtures e controlar datas conforme §8.3 |
+| 1 | Exibir produtos sem lotes; bloquear entrada vencida | Must; entregue em 27/11/2026 | RF-05/14; catálogo e validação nas duas entradas, com fixtures de data controlada |
 | 1 | Corrigir denominação e validar indicadores de painel | Should | RF-06/07, DP-03/04 |
 | 2 — Governança | Implementar responsável/funcionários e permissões | Must | RF-11, DP-01; identificar responsável entre contas existentes e planejar compatibilidade conforme §8.2 |
 | 2 | Correção e exclusão de lotes com autorização e histórico | Must | Aceitação completa de RF-13; RF-11, RF-05, DP-01/02 e persistência de auditoria independente conforme §8.2/8.3 |
@@ -369,8 +373,8 @@ As decisões abaixo não invalidam este PRD. Devem ser resolvidas antes de imple
 |---|---|
 | DP-01 | Matriz de permissões: quais funcionários podem cadastrar produtos, registrar entradas, baixas, vendas, alterar descontos/categorias e consultar receita; convite, desativação e recuperação de acesso. Definir como identificar o responsável entre os usuários existentes e atribuir perfis sem promoção automática. Somente responsável altera validade/exclui lotes: já decidido. |
 | DP-02 | Política de correção de entradas, estornos de vendas/baixas, trilha histórica, venda de lote vencido, venda distribuída em múltiplos lotes e correção de data para o passado. Preservar histórico e saldo. |
-| DP-03 | Indicador de vencidos deve contar produtos distintos ou lotes? Ajustar título e cálculo coerentemente. |
-| DP-04 | Valor em risco: manter horizonte de 15 dias e excluir vencidos ou adotar outra definição? Distinguir custo em risco de perda realizada e receita. |
+| DP-03 | Resolvida para esta etapa em 26/11/2026: “Lotes vencidos”, mantendo a fórmula existente. Em 27/11/2026, o catálogo completo permite voltar a “Produtos cadastrados”, incluindo produtos sem lotes. |
+| DP-04 | Definição mantida na reorganização aprovada: saldo × custo de hoje a 15 dias, sem vencidos. Qualquer mudança futura exige nova decisão. Distinguir custo em risco de perda realizada e receita. |
 | DP-05 | Tratamento de duplicatas legadas na entrada por ID e eventual restrição única de código por estabelecimento, após revisão de registros e planejamento autorizado. |
 | DP-06 | Frequência, horário, agrupamento, repetição, destinatários, consentimento, tratamento de lotes já vencidos e provedores de e-mail/WhatsApp. Horizonte inicial de 15 dias e três canais já definidos. |
 | DP-07 | Nomes, limites, edição/inativação de categorias, tratamento de produtos associados e permissão de administração. |
@@ -421,3 +425,5 @@ Ao receber uma tarefa, identificar o RF/RN/RNF aplicável, consultar código e t
 |---|---|---|
 | 1.0 | 25/11/2026 | Consolidação inicial do MVP existente, oito decisões de produto, evidências SUS reais, critérios de aceitação, roadmap proposto e decisões pendentes. |
 | 1.1 | 25/11/2026 | Revisão de consistência documental: critérios atuais e futuros separados; esclarecimentos sobre validade na baixa, indicadores e notificações, proibição operacional de SMTP e URL pendente; DP-12 para idempotência; protocolo proposto de usabilidade, fixtures/datas, limitações de contraste, dependências técnicas e aceitação por etapa de RF-13. Oito decisões aprovadas e resultados SUS preservados; originais SUS pendentes de incorporação. Nenhuma implementação ou nova execução de testes. |
+| 1.2 | 26/11/2026 | Reorganização aprovada: banner e coroa em composição 60/40, quatro indicadores com fórmulas preservadas e “Produtos com lotes”, prioridades e baixas recentes em largura integral; Inventário concentra consulta e ações de validade, com redirecionamentos compatíveis e contexto da baixa. Integração 19/19, regressões no Edge aprovadas e auditoria com 645 textos/cinco apontamentos anteriores em Sobre nós. Sem nova avaliação SUS; avaliação visual do responsável pendente. |
+| 1.3 | 27/11/2026 | RF-05/14: catálogo completo, produtos sem lotes e primeira entrada, bloqueio de novas entradas vencidas nas duas rotas. Separação entre gravação e recarga, feedback persistente de entrada e sucesso de baixa após commit. Sem mudanças no CSS, composição do dashboard, estrutura ou proteções do banco. Integração 22/22 e regressões focadas no Edge; validação manual pendente. |

@@ -60,7 +60,7 @@ function audit() {
       await page.goto(`http://127.0.0.1:${port}/${route}`);
       if(route==='produtos')await page.locator('#product-count').filter({hasText:'1'}).waitFor();
       if(route==='painel')await page.locator('#stat-products').filter({hasText:'1'}).waitFor();
-      if(route==='validade')await page.locator('#expired-count').filter({hasText:'1'}).waitFor();
+      if(route==='validade')await page.locator('#product-count').filter({hasText:'1'}).waitFor();
       const variants=['normal'];if(route==='produtos')variants.push('modal','erro');
       for(const variant of variants) {
         if(variant==='modal')await page.locator('#open-form').click();
