@@ -120,9 +120,17 @@ def equipe_comercial_required(view):
 
 @app.errorhandler(psycopg2.Error)
 def database_error(error):
-    if (request.endpoint == 'excluir_lote' and isinstance(error, psycopg2.errors.ForeignKeyViolation)
-            and error.diag.constraint_name == 'venda_alocacoes_lote_fk'):
-        return jsonify(erro='Este lote possui vendas registradas e não pode ser excluído.'), 409
+    if (
+        request.endpoint == 'excluir_lote'
+        and isinstance(error, (
+            psycopg2.errors.ForeignKeyViolation,
+            psycopg2.errors.RestrictViolation
+        ))
+        and error.diag.constraint_name == 'venda_alocacoes_lote_fk'
+    ):
+        return jsonify(
+            erro='Este lote possui vendas registradas e não pode ser excluído.'
+        ), 409
     app.logger.error('Falha no banco (%s)', type(error).__name__)
     message = 'Não foi possível acessar os dados. Verifique a conexão com o banco e tente novamente.'
     if request.path.startswith('/api/'):
