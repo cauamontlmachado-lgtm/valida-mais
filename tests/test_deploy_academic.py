@@ -5,7 +5,7 @@ import runpy
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import psycopg2
 
@@ -54,7 +54,8 @@ class DeployAcademicTest(unittest.TestCase):
             self.assertIs(db.get_connection(), connection)
         kwargs = self.connect.call_args.kwargs
         self.assertEqual(kwargs['sslmode'], 'verify-full')
-        self.assertEqual(kwargs['sslrootcert'], 'system')
+        from certifi import where
+        self.assertEqual(kwargs['sslrootcert'], where())
         self.assertEqual(kwargs['channel_binding'], 'require')
         cursor.execute.assert_called_with("SET LOCAL TIME ZONE 'America/Sao_Paulo'")
 
@@ -62,6 +63,25 @@ class DeployAcademicTest(unittest.TestCase):
         with self.assertRaisesRegex(psycopg2.OperationalError, 'Banco acadêmico indisponível'):
             db.get_connection()
         connection.close.assert_called_once()
+
+    def test_cursor_consistente_configura_snapshot_antes_da_identidade_no_pool(self):
+        connection = self.connect.return_value
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = ('valida_demo_preview', 'valida_demo_app')
+        with patch.object(sys, 'platform', 'linux'), patch.dict(os.environ, self.preview_env, clear=True):
+            db.enable_academic_preview()
+            with db.get_cursor(leitura_consistente=True) as cur:
+                cur.execute('SELECT 1')
+
+        self.assertEqual(cursor.execute.call_args_list, [
+            call('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'),
+            call('SELECT current_database(), current_user'),
+            call("SET LOCAL TIME ZONE 'America/Sao_Paulo'"),
+            call('SELECT 1'),
+        ])
+        connection.rollback.assert_called_once_with()
+        connection.commit.assert_not_called()
+        connection.close.assert_called_once_with()
 
     def test_wsgi_cookie_and_hidden_routes(self):
         with patch.object(sys, 'platform', 'linux'), patch.dict(os.environ, self.preview_env, clear=True):

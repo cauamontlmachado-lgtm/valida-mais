@@ -15,6 +15,8 @@ import psycopg2
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 import precos
+import vendas_operacionais
+from vendas import ErroVenda, impressao_operacao
 from db import get_cursor, get_connection
 ROOT = Path(__file__).resolve().parent
 LOCAL_TZ = ZoneInfo('America/Sao_Paulo')
@@ -103,8 +105,24 @@ def responsavel_required(view):
     return wrapped
 
 
+def equipe_comercial_required(view):
+    @login_required
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user.get('perfil_comercial') not in {'responsavel', 'funcionario'}:
+            mensagem = 'Seu perfil comercial não tem acesso a esta operação.'
+            if request.path.startswith('/api/'):
+                return jsonify(erro=mensagem), 403
+            return render_template('erro.html', message=mensagem), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+
 @app.errorhandler(psycopg2.Error)
 def database_error(error):
+    if (request.endpoint == 'excluir_lote' and isinstance(error, psycopg2.errors.ForeignKeyViolation)
+            and error.diag.constraint_name == 'venda_alocacoes_lote_fk'):
+        return jsonify(erro='Este lote possui vendas registradas e não pode ser excluído.'), 409
     app.logger.error('Falha no banco (%s)', type(error).__name__)
     message = 'Não foi possível acessar os dados. Verifique a conexão com o banco e tente novamente.'
     if request.path.startswith('/api/'):
@@ -458,10 +476,10 @@ def api_catalogo():
     with get_cursor() as cur:
         cur.execute('''
             SELECT p.id, p.nome AS name, p.categoria AS category, p.codigo_barras AS barcode,
-                   p.ativo AS active, p.preco_base, d.tipo, d.valor
+                   p.ativo AS active, p.preco_base, d.id AS promocao_id, d.tipo, d.valor
             FROM produtos p
             LEFT JOIN LATERAL (
-                SELECT tipo, valor FROM descontos_produto
+                SELECT id, tipo, valor FROM descontos_produto
                 WHERE produto_id=p.id AND encerrado_em IS NULL
                   AND inicio_em <= %s AND fim_em > %s
                 ORDER BY inicio_em DESC, id DESC LIMIT 1
@@ -471,10 +489,115 @@ def api_catalogo():
         catalogo = cur.fetchall()
     for produto in catalogo:
         tipo, valor = produto.pop('tipo'), produto.pop('valor')
+        produto['produto_id'] = str(produto['id'])
+        if produto['promocao_id'] is not None:
+            produto['promocao_id'] = str(produto['promocao_id'])
         produto['preco_promocional'] = (
             precos.preco_promocional(produto['preco_base'], tipo, valor) if tipo is not None else None
         )
     return jsonify(catalogo)
+
+
+@app.get('/vendas', defaults={'area': 'nova'})
+@app.get('/vendas/<any(historico,indicadores):area>')
+@equipe_comercial_required
+def tela_vendas(area):
+    if area == 'indicadores' and g.user['perfil_comercial'] != 'responsavel':
+        return render_template('erro.html', message='Indicadores disponíveis apenas para o responsável.'), 403
+    return render_template('vendas.html', area=area, hoje=today_local().isoformat())
+
+
+def _executar_comercial(operacao, *argumentos, gravar=False, leitura_consistente=False):
+    opcoes_cursor = {'leitura_consistente': True} if leitura_consistente else {}
+    try:
+        with get_cursor(commit=gravar, **opcoes_cursor) as cur:
+            resultado = operacao(cur, g.user['estabelecimento_id'], *argumentos)
+    except vendas_operacionais.ErroOperacao as erro:
+        if gravar and erro.status in {400, 404, 409}:
+            return jsonify(erro=str(erro), operacao_rejeitada=True), erro.status
+        return jsonify(erro=str(erro)), erro.status
+    except ErroVenda as erro:
+        if gravar:
+            return jsonify(erro=str(erro), operacao_rejeitada=True), 409
+        return jsonify(erro=str(erro)), 409
+    except (psycopg2.errors.LockNotAvailable, psycopg2.errors.SerializationFailure,
+            psycopg2.errors.DeadlockDetected):
+        mensagem = 'Operação temporariamente indisponível.'
+        if gravar:
+            mensagem += ' Reenvie a mesma chave.'
+        return jsonify(erro=mensagem), 503
+    if gravar:
+        corpo, status = resultado
+        return jsonify(corpo), status
+    return jsonify(resultado)
+
+
+@app.get('/api/produtos/<int:produto_id>/lotes-vendaveis')
+@equipe_comercial_required
+def cotar_venda(produto_id):
+    quantidade = request.args.get('quantidade', type=int)
+    return _executar_comercial(vendas_operacionais.sugerir, produto_id, quantidade)
+
+
+@app.post('/api/vendas')
+@equipe_comercial_required
+def registrar_venda():
+    try:
+        chave, pedido = vendas_operacionais.ler_venda(request.get_json(silent=True), g.user['estabelecimento_id'])
+        impressao = impressao_operacao(pedido)
+    except (vendas_operacionais.ErroOperacao, ErroVenda) as erro:
+        return jsonify(erro=str(erro), operacao_rejeitada=True), 400
+    return _executar_comercial(vendas_operacionais.registrar_venda, g.user['id'], chave, pedido, impressao, gravar=True)
+
+
+@app.get('/api/vendas')
+@equipe_comercial_required
+def historico_vendas():
+    try:
+        periodo = vendas_operacionais.ler_periodo(request.args.get('inicio'), request.args.get('fim'))
+        antes = request.args.get('antes_id')
+        antes_id = vendas_operacionais.identificador(antes) if antes is not None else None
+        filtros = vendas_operacionais.ler_filtros(request.args.get('produto_id'), request.args.get('lote_id'))
+    except vendas_operacionais.ErroOperacao as erro:
+        return jsonify(erro=str(erro)), 400
+    return _executar_comercial(
+        vendas_operacionais.historico, periodo, antes_id, g.user['perfil_comercial'] == 'responsavel', filtros,
+        leitura_consistente=antes_id is None,
+    )
+
+
+@app.get('/api/vendas/<int:venda_id>')
+@equipe_comercial_required
+def detalhe_venda(venda_id):
+    try:
+        venda_id = vendas_operacionais.identificador(venda_id)
+    except vendas_operacionais.ErroOperacao as erro:
+        return jsonify(erro=str(erro)), 400
+    return _executar_comercial(vendas_operacionais.detalhe, venda_id, g.user['perfil_comercial'] == 'responsavel')
+
+
+@app.post('/api/vendas/<int:venda_id>/estornos')
+@responsavel_required
+def estornar_venda(venda_id):
+    try:
+        venda_id = vendas_operacionais.identificador(venda_id)
+        chave, motivo, devolucoes = vendas_operacionais.ler_estorno(request.get_json(silent=True))
+    except vendas_operacionais.ErroOperacao as erro:
+        return jsonify(erro=str(erro), operacao_rejeitada=True), 400
+    return _executar_comercial(
+        vendas_operacionais.registrar_estorno, g.user['id'], chave, venda_id, motivo, devolucoes, gravar=True,
+    )
+
+
+@app.get('/api/receita-diaria')
+@responsavel_required
+def receita_diaria():
+    try:
+        periodo = vendas_operacionais.ler_periodo(request.args.get('inicio'), request.args.get('fim'))
+        filtros = vendas_operacionais.ler_filtros(request.args.get('produto_id'), request.args.get('lote_id'))
+    except vendas_operacionais.ErroOperacao as erro:
+        return jsonify(erro=str(erro)), 400
+    return _executar_comercial(vendas_operacionais.receita, periodo, filtros)
 
 
 @app.route('/api/produtos', methods=['GET','POST'])

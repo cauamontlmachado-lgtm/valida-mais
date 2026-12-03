@@ -25,6 +25,7 @@ class DatabaseAccessError(RuntimeError):
 
 
 _preview_settings = None
+_LEITURA_CONSISTENTE = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
 
 
 def enable_academic_preview():
@@ -41,6 +42,11 @@ def enable_academic_preview():
         raise DatabaseAccessError('Configure o endpoint pooled e a senha operacional do Neon.')
     if psycopg2.extensions.libpq_version() < 170000:
         raise DatabaseAccessError('O Preview acadêmico requer libpq 17 ou superior.')
+    from certifi import where
+
+    ca_bundle = Path(where())
+    if not ca_bundle.is_file():
+        raise DatabaseAccessError('Bundle de certificados CA indisponível no Preview.')
     _preview_settings = dict(
         host=host,
         port=5432,
@@ -49,16 +55,19 @@ def enable_academic_preview():
         password=password,
         connect_timeout=5,
         sslmode='verify-full',
-        sslrootcert='system',
+        sslrootcert=str(ca_bundle),
         channel_binding='require',
     )
 
 
-def _connect_academic_preview(settings):
+def _connect_academic_preview(settings, *, leitura_consistente=False):
     conn = None
     try:
         conn = psycopg2.connect(**settings)
         with conn.cursor() as cur:
+            if leitura_consistente:
+                # A identidade também é consultada dentro da transação do pool.
+                cur.execute(_LEITURA_CONSISTENTE)
             cur.execute('SELECT current_database(), current_user')
             if cur.fetchone() != (settings['dbname'], settings['user']):
                 raise DatabaseAccessError('Identidade do banco acadêmico não autorizada.')
@@ -71,9 +80,9 @@ def _connect_academic_preview(settings):
         raise psycopg2.OperationalError('Banco acadêmico indisponível.') from None
 
 
-def get_connection():
+def get_connection(*, leitura_consistente=False):
     if _preview_settings is not None:
-        return _connect_academic_preview(_preview_settings)
+        return _connect_academic_preview(_preview_settings, leitura_consistente=leitura_consistente)
     db_host = os.getenv("DB_HOST")
     db_port = os.getenv("DB_PORT")
     db_name = os.getenv("DB_NAME")
@@ -129,6 +138,9 @@ def get_connection():
             )
 
         conn.rollback()
+        if leitura_consistente:
+            with conn.cursor() as cur:
+                cur.execute(_LEITURA_CONSISTENTE)
         return conn
 
     except Exception:
@@ -137,8 +149,10 @@ def get_connection():
 
 
 @contextmanager
-def get_cursor(commit=False):
-    conn = get_connection()
+def get_cursor(commit=False, *, leitura_consistente=False):
+    if leitura_consistente and commit:
+        raise ValueError("A leitura consistente não permite commit.")
+    conn = get_connection(leitura_consistente=True) if leitura_consistente else get_connection()
 
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -146,6 +160,8 @@ def get_cursor(commit=False):
 
         if commit:
             conn.commit()
+        elif leitura_consistente:
+            conn.rollback()
 
     except Exception:
         conn.rollback()

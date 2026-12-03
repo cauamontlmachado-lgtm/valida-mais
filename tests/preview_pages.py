@@ -3,13 +3,16 @@
 Os dados abaixo são fixtures de teste, visíveis somente neste servidor separado.
 O servidor principal continua usando exclusivamente os registros reais.
 """
+import os
 import sys
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'valida_mais' / 'valida_mais'))
-import app as web
+with patch.dict(os.environ, {'SECRET_KEY': 'fixture-local-sem-uso-em-producao'}):
+    import app as web
 from precos import ErroComercial
 from flask import Flask, g, jsonify, render_template, request, session
 from werkzeug.serving import make_server
@@ -40,6 +43,8 @@ def page(path=''):
              'recuperar-senha':'recuperar_senha.html','redefinir-senha':'redefinir_senha.html',
              'painel':'index_1.html','produtos':'produtos.html','promocoes':'promocoes.html',
              'lote/1':'detalhes_lote.html','baixa/1':'confirmacao_baixa.html'}
+    areas_vendas = {'vendas': 'nova', 'vendas/historico': 'historico', 'vendas/indicadores': 'indicadores'}
+    pages.update(dict.fromkeys(areas_vendas, 'vendas.html'))
     template = pages.get(path)
     if template is None and not legacy_expiry:
         return '',404
@@ -60,6 +65,8 @@ def page(path=''):
             id=1, estabelecimento_id=1, nome='Verificação', estabelecimento='Ambiente de teste',
             perfil_comercial='funcionario' if request.args.get('perfil') == 'funcionario' else 'responsavel')
         session['_csrf'] = 'preview-only'
+        if path in areas_vendas:
+            return web.tela_vendas(areas_vendas[path])
         if legacy_expiry:
             return web.validade()
         if path == 'promocoes':
@@ -87,6 +94,7 @@ def page(path=''):
                                inventory_return=web.inventory_return())
 
 if __name__ == '__main__':
-    server = make_server('127.0.0.1', 0, preview)
-    print('PORT=' + str(server.server_port), flush=True)
-    server.serve_forever()
+    with patch('psycopg2.connect', side_effect=AssertionError('PostgreSQL bloqueado no preview')):
+        server = make_server('127.0.0.1', 0, preview)
+        print('PORT=' + str(server.server_port), flush=True)
+        server.serve_forever()

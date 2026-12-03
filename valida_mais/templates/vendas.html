@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% set titulo = {'nova': 'Registrar venda', 'historico': 'Histórico de vendas', 'indicadores': 'Indicadores de vendas'}[area] %}
+  <title>Valida+ | {{ titulo }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style_2.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendas.css') }}">
+  <script src="{{ url_for('static', filename='vendas.js') }}" defer></script>
+</head>
+<body data-page="vendas">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="{{ url_for('index') }}">
+        <span class="brand-mark">V+</span>
+        <span>valida<span class="brand-plus">+</span><small>GESTÃO DE VALIDADE</small></span>
+      </a>
+      <div class="nav-label">MENU PRINCIPAL</div>
+      <nav class="nav" aria-label="Menu principal">
+        <a class="nav-link" href="{{ url_for('index') }}"><span aria-hidden="true">▦</span> Visão geral</a>
+        <a class="nav-link" href="{{ url_for('produtos') }}"><span aria-hidden="true">▤</span> Inventário</a>
+        {% if current_user.perfil_comercial == 'responsavel' %}
+          <a class="nav-link" href="{{ url_for('promocoes') }}">Promoções</a>
+        {% endif %}
+        <a class="nav-link active" href="{{ url_for('tela_vendas') }}">Vendas</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="store-avatar" aria-hidden="true">+</div>
+        <div><strong>{{ current_user.estabelecimento }}</strong><small>{{ current_user.nome }}</small></div>
+      </div>
+    </aside>
+    <main class="main-content vendas" data-area="{{ area }}" data-csrf="{{ csrf_token() }}"
+          data-escopo="{{ current_user.estabelecimento_id }}-{{ current_user.id }}"
+          data-responsavel="{{ 'sim' if current_user.perfil_comercial == 'responsavel' else 'nao' }}"
+          data-historico="{{ url_for('tela_vendas', area='historico') }}">
+      <header class="topbar"><h1>{{ titulo }}</h1></header>
+      <nav class="vendas-navegacao" aria-label="Menu de vendas">
+        {% for destino, rotulo in [('nova', 'Nova venda'), ('historico', 'Histórico'), ('indicadores', 'Indicadores')] %}
+          {% if destino != 'indicadores' or current_user.perfil_comercial == 'responsavel' %}
+            <a class="btn btn-light" href="{{ url_for('tela_vendas', area=destino) }}"
+               {% if area == destino %}aria-current="page"{% endif %}>{{ rotulo }}</a>
+          {% endif %}
+        {% endfor %}
+      </nav>
+      <p id="vendas-status" class="vendas-status" role="status" tabindex="-1"></p>
+      <p id="vendas-erro" class="vendas-erro" role="alert" tabindex="-1"></p>
+      <section id="operacao-pendente" class="panel vendas-painel" aria-labelledby="pendencia-titulo" hidden>
+        <h2 id="pendencia-titulo">Confirmação pendente</h2>
+        <p>Verifique o resultado reenviando a mesma operação. A chave original impede nova movimentação.</p>
+        <button id="reenviar-operacao" class="btn btn-primary" type="button">Reenviar confirmação</button>
+      </section>
+      <noscript><p>Ative o JavaScript para acessar as operações de venda.</p></noscript>
+
+      {% if area == 'nova' %}
+        <div class="vendas-layout">
+          <section class="panel vendas-painel" aria-labelledby="produto-titulo">
+            <h2 id="produto-titulo">Escolher produto</h2>
+            <form id="form-cotacao" class="vendas-formulario">
+              <div class="vendas-campo">
+                <label for="venda-produto">Produto</label>
+                <select id="venda-produto" required disabled><option value="">Carregando produtos…</option></select>
+              </div>
+              <label>Quantidade
+                <input id="venda-quantidade" type="number" inputmode="numeric" min="1" step="1" required value="1">
+              </label>
+              <button class="btn btn-primary" id="sugerir-lotes" type="submit" disabled>Sugerir lotes</button>
+            </form>
+            <form id="form-lotes" class="vendas-formulario" hidden>
+              <h3 id="cotacao-titulo" tabindex="-1"></h3>
+              <p id="cotacao-preco"></p>
+              <p id="lotes-orientacao">A sugestão usa primeiro os lotes com validade mais próxima (FEFO). Confira os lotes e ajuste as quantidades se necessário.</p>
+              <fieldset aria-describedby="lotes-orientacao">
+                <legend>Quantidades por lote</legend>
+                <div id="cotacao-lotes" class="vendas-lista"></div>
+              </fieldset>
+              <div class="vendas-acoes">
+                <button class="btn btn-primary" type="submit">Salvar no carrinho</button>
+                <button class="btn btn-light" id="cancelar-cotacao" type="button">Cancelar edição</button>
+              </div>
+            </form>
+          </section>
+          <section class="panel vendas-painel" aria-labelledby="carrinho-titulo">
+            <h2 id="carrinho-titulo" tabindex="-1">Carrinho</h2>
+            <p id="carrinho-vazio">Nenhum produto no carrinho.</p>
+            <ul id="carrinho-itens" class="vendas-lista"></ul>
+            <div id="carrinho-acoes" hidden>
+              <p class="vendas-total">Total da venda <strong id="carrinho-total"></strong></p>
+              <p>Confira os produtos, as quantidades e os lotes antes de confirmar.</p>
+              <button id="confirmar-venda" class="btn btn-primary" type="button">Confirmar venda</button>
+            </div>
+            <a id="ver-venda-confirmada" class="btn btn-light" hidden>Ver venda confirmada</a>
+          </section>
+        </div>
+      {% else %}
+        <section class="panel vendas-painel" aria-labelledby="periodo-titulo">
+          <h2 id="periodo-titulo">Período</h2>
+          <form id="form-periodo" class="vendas-filtros">
+            <label>Data inicial <input type="date" name="inicio" value="{{ hoje }}" required></label>
+            <label>Data final <input type="date" name="fim" value="{{ hoje }}" required></label>
+            <div class="vendas-campo">
+              <label for="filtro-produto">Produto</label>
+              <select id="filtro-produto" name="produto_id"><option value="">Todos os produtos</option></select>
+            </div>
+            <div class="vendas-campo">
+              <label for="filtro-lote">Lote</label>
+              <select id="filtro-lote" name="lote_id"><option value="">Todos os lotes</option></select>
+            </div>
+            <button class="btn btn-primary" type="submit">Consultar período</button>
+          </form>
+        </section>
+        <section class="panel vendas-painel" aria-labelledby="total-periodo-titulo">
+          <h2 id="total-periodo-titulo">Totais do período</h2>
+          <p>Vendas e estornos entram na data em que ocorreram. Unidades estornadas representam a venda cancelada. A reposição física é mostrada no detalhe da venda.</p>
+          <dl id="indicadores-totais" class="vendas-indicadores"></dl>
+        </section>
+        {% if area == 'historico' %}
+          <div class="vendas-layout">
+            <section class="panel vendas-painel" aria-labelledby="historico-titulo">
+              <h2 id="historico-titulo">Vendas no período</h2>
+              <p>Inclui vendas registradas ou estornadas no período. O detalhe mostra a venda completa.</p>
+              <p id="historico-vazio" hidden>Nenhuma venda no período.</p>
+              <ul id="historico-lista" class="vendas-lista"></ul>
+              <button id="historico-mais" class="btn btn-light" type="button" hidden>Carregar mais vendas</button>
+            </section>
+            <section id="venda-detalhe" class="panel vendas-painel" aria-labelledby="detalhe-titulo" hidden>
+              <h2 id="detalhe-titulo" tabindex="-1">Detalhe da venda</h2>
+              <div id="detalhe-conteudo"></div>
+              {% if current_user.perfil_comercial == 'responsavel' %}
+                <details id="estorno-painel" hidden>
+                  <summary>Preparar estorno integral</summary>
+                  <form id="form-estorno" class="vendas-formulario">
+                    <p>O estorno usa o valor original da venda. Só informe unidades devolvidas fisicamente ao lote de origem. A reposição depende da condição de revenda e da validade vigente.</p>
+                    <label>Motivo (opcional) <textarea name="motivo" maxlength="2000" rows="2"></textarea></label>
+                    <fieldset><legend>Devolução física por lote</legend><div id="estorno-lotes" class="vendas-lista"></div></fieldset>
+                    <button id="confirmar-estorno" class="btn btn-primary" type="submit">Confirmar estorno integral</button>
+                  </form>
+                </details>
+              {% endif %}
+            </section>
+          </div>
+        {% else %}
+          <section class="panel vendas-painel" aria-labelledby="dias-titulo">
+            <h2 id="dias-titulo">Receita por dia</h2>
+            <p id="indicadores-vazio" hidden>Nenhuma movimentação no período.</p>
+            <ul id="indicadores-dias" class="vendas-lista"></ul>
+          </section>
+        {% endif %}
+        <div class="vendas-layout">
+          <section class="panel vendas-painel" aria-labelledby="resumo-produtos-titulo">
+            <h2 id="resumo-produtos-titulo">Consolidado por produto</h2>
+            <p id="resumo-produtos-vazio" hidden>Nenhum produto com movimentação no recorte.</p>
+            <ul id="resumo-produtos" class="vendas-lista"></ul>
+          </section>
+          <section class="panel vendas-painel" aria-labelledby="resumo-lotes-titulo">
+            <h2 id="resumo-lotes-titulo">Consolidado por lote</h2>
+            <p id="resumo-lotes-vazio" hidden>Nenhum lote com movimentação no recorte.</p>
+            <ul id="resumo-lotes" class="vendas-lista"></ul>
+          </section>
+        </div>
+      {% endif %}
+    </main>
+  </div>
+</body>
+</html>

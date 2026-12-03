@@ -254,17 +254,32 @@ class MVPTest(unittest.TestCase):
         self.assertEqual(outro.get(f'/promocoes?produto={produto_id}').status_code, 404)
         self.assertEqual(outro.get('/api/catalogo').get_json(), [])
 
+        with self.client.session_transaction() as sessao:
+            responsavel_id = sessao['usuario_id']
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT estabelecimento_id FROM usuarios WHERE id=%s', (responsavel_id,))
+            estabelecimento_id = cur.fetchone()[0]
+
         for perfil in ('funcionario', None):
             with self.subTest(perfil=perfil), self.conn.cursor() as cur:
-                cur.execute("UPDATE usuarios SET perfil_comercial=%s WHERE email='primeiro@example.invalid'", (perfil,))
-                self.assertEqual(self.client.get('/promocoes').status_code, 403)
-                self.assertEqual(self.client.post(preco, data={'preco_base': '20', 'csrf_token': token}).status_code, 403)
-                self.assertEqual(self.client.post(f'/promocoes/{produto_id}/descontos', data={'csrf_token': token}).status_code, 403)
-                self.assertEqual(self.client.post(f'/promocoes/{produto_id}/descontos/1/encerrar', data={'csrf_token': token}).status_code, 403)
-                self.assertEqual(self.client.get('/api/catalogo').get_json()[0]['preco_base'], '10.50')
+                # A conta operacional cria fixtures neste rollback, mas não altera perfis existentes.
+                cur.execute("""
+                    INSERT INTO usuarios (estabelecimento_id, nome, email, senha_hash, perfil_comercial)
+                    VALUES (%s, 'Fixture sem acesso a promoções', %s, 'login-desabilitado', %s) RETURNING id
+                """, (estabelecimento_id, f'{uuid4().hex}@example.invalid', perfil))
+                usuario_id = cur.fetchone()[0]
+                cliente = web.app.test_client()
+                with cliente.session_transaction() as sessao:
+                    sessao['usuario_id'] = usuario_id
+                csrf_perfil = self.csrf(cliente)
+                self.assertEqual(cliente.get('/promocoes').status_code, 403)
+                self.assertEqual(cliente.post(preco, data={'preco_base': '20', 'csrf_token': csrf_perfil}).status_code, 403)
+                self.assertEqual(cliente.post(f'/promocoes/{produto_id}/descontos', data={'csrf_token': csrf_perfil}).status_code, 403)
+                self.assertEqual(cliente.post(f'/promocoes/{produto_id}/descontos/1/encerrar', data={'csrf_token': csrf_perfil}).status_code, 403)
+                self.assertEqual(cliente.get('/api/catalogo').get_json()[0]['preco_base'], '10.50')
                 for metodo in ('PUT', 'DELETE'):
-                    self.assertEqual(self.client.open(f'/api/lotes/{lote_id}', method=metodo,
-                                                     headers={'X-CSRF-Token': token}).status_code, 403)
+                    self.assertEqual(cliente.open(f'/api/lotes/{lote_id}', method=metodo,
+                                                   headers={'X-CSRF-Token': csrf_perfil}).status_code, 403)
 
     def test_descontos_vigencia_sobreposicao_e_historico(self):
         self.register()
